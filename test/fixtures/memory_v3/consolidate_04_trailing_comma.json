@@ -1,0 +1,15 @@
+{
+  "name": "trailing_comma",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {"character:c1": 4}
+  },
+  "raw": "{\"episode\":\"对方说这阵子一直睡不好，医生让他少喝咖啡；他打算三月搬去成都。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"preference\",\"text\":\"这阵子睡不好，医生让少喝咖啡\",\"msgs\":[\"m66\"]},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"event\",\"text\":\"打算明年三月搬去成都\",\"importance\":2,\"msgs\":[\"m58\"]},],}",
+  "expect": {
+    "episode": true,
+    "applied": [0, 1],
+    "rejected": []
+  }
+}

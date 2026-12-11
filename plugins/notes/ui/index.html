@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 4px 20px 32px; background: var(--deeply-bg); color: var(--deeply-label);
+         font: var(--deeply-font-size, 16px)/1.55 -apple-system, "PingFang SC", "Noto Sans SC", sans-serif; }
+  .bar { display: flex; gap: 8px; margin: 4px 0 16px; }
+  button { border: 0; border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 14px;
+           background: var(--deeply-fill); color: var(--deeply-label); }
+  button.accent { background: var(--deeply-accent); color: #fff; }
+  .note { background: var(--deeply-card); border-radius: var(--deeply-radius, 16px); padding: 14px 16px; margin-bottom: 12px; }
+  .text { white-space: pre-wrap; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+  .note.open .text { -webkit-line-clamp: unset; }
+  .meta { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--deeply-label3); font-size: 13px; }
+  .meta span { flex: 1; }
+  .meta button { padding: 5px 12px; font-size: 13px; }
+  .empty { color: var(--deeply-label2); text-align: center; padding: 48px 0; }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <button class="accent" id="paper">换上便签纸主题</button>
+  </div>
+  <div id="list"></div>
+<script>
+  var PAPER = {
+    version: 2, id: 'notes_paper', name: '便签纸',
+    light: { bg: '#F6F0E1', card: '#FFFBF0', fill: '#EDE4CC', fill2: '#E9DFC4', label: '#3B3226', label2: '#7A6B55', label3: '#A8987E', accent: '#C8742E', userBubble: '#F1D9B5' },
+    dark:  { bg: '#211D17', card: '#2C261E', fill: '#3A3228', fill2: '#3F372B', label: '#F1E7D3', label2: '#BFAE92', label3: '#8C7D66', accent: '#E39A55', userBubble: '#4A3A27' }
+  };
+
+  function when(t) {
+    var d = new Date(t);
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+
+  async function render() {
+    var notes = (await deeply.storage.get('notes')) || [];
+    var list = document.getElementById('list');
+    list.innerHTML = '';
+    if (!notes.length) {
+      list.innerHTML = '<div class="empty">还没有便签。<br>长按一条回答，点「收进便签」。</div>';
+      return;
+    }
+    notes.forEach(function (n, i) {
+      var el = document.createElement('div');
+      el.className = 'note';
+      var text = document.createElement('div');
+      text.className = 'text';
+      text.textContent = n.text;
+      text.onclick = function () { el.classList.toggle('open'); };
+      var meta = document.createElement('div');
+      meta.className = 'meta';
+      var time = document.createElement('span');
+      time.textContent = when(n.at);
+      var use = document.createElement('button');
+      use.textContent = '放回输入框';
+      use.onclick = async function () { await deeply.ui.setInput(n.text); deeply.panel.close(); };
+      var del = document.createElement('button');
+      del.textContent = '删除';
+      del.onclick = async function () {
+        notes.splice(i, 1);
+        await deeply.storage.set('notes', notes);
+        render();
+      };
+      meta.append(time, use, del);
+      el.append(text, meta);
+      list.append(el);
+    });
+  }
+
+  document.getElementById('paper').onclick = async function () {
+    try {
+      await deeply.appearance.applyTheme(PAPER);
+      deeply.ui.toast('已换上便签纸主题，可以在「外观」里换回');
+    } catch (e) {
+      deeply.ui.toast('换主题失败：' + e.message);
+    }
+  };
+
+  window.addEventListener('deeplyready', render);
+</script>
+</body>
+</html>

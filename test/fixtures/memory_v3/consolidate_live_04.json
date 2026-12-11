@@ -1,0 +1,12 @@
+{
+  "name": "live_04_rounds_19_24",
+  "source": {"file": "replay_companion.json", "from": 19, "to": 24},
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"阿岚说上次喝到芒果奶茶起疹子；隧道信号出问题，他排查到半夜。他 11 月 8 日考一级建造师，书还没看完。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"event\",\"text\":\"11 月 8 日考一级建造师，书还没看完\",\"importance\":2,\"msgs\":[\"m23\"]},{\"op\":\"add\",\"scope\":\"chat:ch1\",\"kind\":\"event\",\"text\":\"隧道信号故障，排查到半夜\",\"importance\":0,\"msgs\":[\"m21\"]},],}",
+  "expect": {"episode": true, "applied": [0, 1], "rejected": []}
+}

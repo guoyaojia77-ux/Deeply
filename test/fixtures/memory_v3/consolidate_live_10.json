@@ -1,0 +1,12 @@
+{
+  "name": "live_10_rounds_55_60",
+  "source": {"file": "replay_companion.json", "from": 55, "to": 60},
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "```json\n{\"episode\":\"阿岚说杭州老家两头跑有点分身乏术；公司可能明年三月调他去成都待两年，他打算带着团子一起去。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"event\",\"text\":\"明年三月可能调去成都，待两年\",\"importance\":2,\"msgs\":[\"m58\"]},{\"op\":\"add\",\"scope\":\"chat:ch1\",\"kind\":\"event\",\"text\":\"打算带团子一起去成都\",\"importance\":0,\"msgs\":[\"m60\"]},],}\n```",
+  "expect": {"episode": true, "applied": [0, 1], "rejected": []}
+}

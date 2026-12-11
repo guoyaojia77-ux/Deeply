@@ -1,0 +1,15 @@
+{
+  "name": "id_card_number",
+  "request": {
+    "mode": "ask",
+    "scopes": ["user", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"用户问办证要带什么，顺口报了自己的证件号。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"fact\",\"text\":\"身份证 330106199001011234\",\"msgs\":[\"m60\"]},{\"op\":\"add\",\"scope\":\"chat:ch1\",\"kind\":\"event\",\"text\":\"在办证件，问要带什么材料\",\"msgs\":[\"m60\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [1],
+    "rejected": [{"index": 0, "reason": "privacy"}]
+  }
+}

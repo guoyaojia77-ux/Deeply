@@ -1,0 +1,15 @@
+{
+  "name": "bank_card_number",
+  "request": {
+    "mode": "ask",
+    "scopes": ["user", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"用户说房租要转卡，把卡号发了过来。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"fact\",\"text\":\"卡号 6222020202020202\",\"msgs\":[\"m64\"]},{\"op\":\"add\",\"scope\":\"chat:ch1\",\"kind\":\"event\",\"text\":\"在问房租转账\",\"msgs\":[\"m64\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [1],
+    "rejected": [{"index": 0, "reason": "privacy"}]
+  }
+}

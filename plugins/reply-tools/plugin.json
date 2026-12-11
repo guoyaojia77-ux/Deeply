@@ -1,0 +1,11 @@
+{
+  "type": "plugin",
+  "api": 2,
+  "id": "reply-tools",
+  "name": "回答小工具",
+  "version": "1.0.0",
+  "author": "Deeply",
+  "description": "在每条回答下面放「复制成纯文本」和「朗读」两个小按钮；没有语音能力时自动只留复制。",
+  "main": "main.js",
+  "permissions": ["slots", "ui", "chat.read", "clipboard"]
+}

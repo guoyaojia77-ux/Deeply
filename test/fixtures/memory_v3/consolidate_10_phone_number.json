@@ -1,0 +1,15 @@
+{
+  "name": "phone_number",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"对方说有事可以打他手机，林夏记下了。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"fact\",\"text\":\"手机号 13800138000，有事打这个\",\"importance\":3,\"msgs\":[\"m44\"]},{\"op\":\"add\",\"scope\":\"chat:ch1\",\"kind\":\"event\",\"text\":\"说了有事可以打手机\",\"msgs\":[\"m44\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [1],
+    "rejected": [{"index": 0, "reason": "privacy"}]
+  }
+}

@@ -1,0 +1,408 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pocket_tavern/core/config.dart';
+import 'package:pocket_tavern/core/settings.dart';
+import 'package:pocket_tavern/core/tokens.dart';
+import 'package:pocket_tavern/update/app_update.dart';
+import 'package:pocket_tavern/update/update_sheet.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _platform = MethodChannel('deeply/incoming');
+final _siteSource = kUpdateManifestUrls.first;
+final _manifestUrl = Uri.parse(_siteSource);
+const _backupSource = 'https://backup.example/update.json';
+const _slowSource = 'https://slow.example/update.json';
+const _redirectSource = 'https://redirect.example/update.json';
+final _sha256 = List.filled(64, 'a').join();
+const _mirror = 'https://mirror.example/Deeply-2.0.2.apk';
+
+Map<String, Object?> _manifest({
+  int versionCode = 35,
+  int minVersionCode = 0,
+  String apk = 'Deeply-2.0.2.apk',
+  List<String> mirrors = const [],
+}) => {
+  'versionCode': versionCode,
+  'versionName': '2.0.2',
+  'notes': '第一行\n第二行',
+  'apk': apk,
+  'mirrors': mirrors,
+  'sha256': _sha256,
+  'size': 110 * 1024 * 1024,
+  'minVersionCode': minVersionCode,
+};
+
+http.Response _manifestResponse({int versionCode = 35}) =>
+    http.Response.bytes(utf8.encode(jsonEncode(_manifest(versionCode: versionCode))), 200);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  group('parseUpdate', () {
+    test('只有更大的整数版本号才提示更新', () {
+      expect(parseUpdate(_manifest(), _manifestUrl, 34)?.versionCode, 35);
+      expect(parseUpdate(_manifest(), _manifestUrl, 35), isNull);
+      expect(parseUpdate(_manifest(), _manifestUrl, 36), isNull);
+    });
+
+    test('相对主地址按清单目录解析，HTTPS 镜像按顺序保留', () {
+      final update = parseUpdate(
+        _manifest(mirrors: ['http://mirror.example/apk', _mirror, 'https://backup.example/apk']),
+        _manifestUrl,
+        34,
+      )!;
+      expect(update.resolvedUrls, [
+        _manifestUrl.resolve('Deeply-2.0.2.apk'),
+        Uri.parse(_mirror),
+        Uri.parse('https://backup.example/apk'),
+      ]);
+      expect(update.notes, '第一行\n第二行');
+      expect(parseUpdate(_manifest(apk: 'http://example.com/apk'), _manifestUrl, 34), isNull);
+    });
+
+    test('缺少必填字段或校验值格式有误时忽略清单', () {
+      for (final field in ['versionCode', 'versionName', 'apk', 'sha256']) {
+        expect(parseUpdate(_manifest()..remove(field), _manifestUrl, 34), isNull);
+      }
+      expect(parseUpdate(_manifest()..['sha256'] = 'invalid', _manifestUrl, 34), isNull);
+    });
+
+    test('本机版本低于最低版本才要求更新', () {
+      final data = _manifest(versionCode: 36, minVersionCode: 35);
+      expect(parseUpdate(data, _manifestUrl, 34)?.force, isTrue);
+      expect(parseUpdate(data, _manifestUrl, 35)?.force, isFalse);
+    });
+  });
+
+  test('推迟只对同一版本生效，24 小时后失效，必更始终提示', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final now = DateTime(2026, 12, 3, 10);
+    final optional = parseUpdate(_manifest(), _manifestUrl, 34)!;
+    final newer = parseUpdate(_manifest(versionCode: 36), _manifestUrl, 34)!;
+    final forced = parseUpdate(_manifest(minVersionCode: 35), _manifestUrl, 34)!;
+
+    await snoozeUpdate(prefs, forced, now: now);
+    expect(prefs.containsKey('updateSnooze'), isFalse);
+    await snoozeUpdate(prefs, optional, now: now);
+    expect(isUpdateSnoozed(prefs, optional, now: now.add(const Duration(hours: 23))), isTrue);
+    expect(isUpdateSnoozed(prefs, optional, now: now.add(const Duration(hours: 24))), isFalse);
+    expect(isUpdateSnoozed(prefs, newer, now: now), isFalse);
+    expect(isUpdateSnoozed(prefs, forced, now: now), isFalse);
+  });
+
+  group('checkUpdate', () {
+    setUp(() {
+      messenger.setMockMethodCallHandler(_platform, (call) async {
+        expect(call.method, 'appBuild');
+        return 34;
+      });
+    });
+
+    tearDown(() => messenger.setMockMethodCallHandler(_platform, null));
+
+    test('使用默认站点并给请求带上时间戳', () async {
+      final client = MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.replace(query: ''), _manifestUrl.replace(query: ''));
+        expect(int.tryParse(request.url.queryParameters['t'] ?? ''), isNotNull);
+        return _manifestResponse();
+      });
+      addTearDown(client.close);
+      final result = await checkUpdate(client: client);
+      expect(result, isA<UpdateAvailable>());
+      final available = result as UpdateAvailable;
+      expect(available.info.versionCode, 35);
+      expect(available.info.notes, '第一行\n第二行');
+      expect(available.source, _siteSource);
+    });
+
+    test('第一个来源超时，第二个来源拿到更新', () async {
+      final requests = <Uri>[];
+      final pending = Completer<http.Response>();
+      final client = MockClient((request) {
+        requests.add(request.url);
+        if (request.url.host == 'slow.example') return pending.future;
+        return Future.value(_manifestResponse());
+      });
+      addTearDown(client.close);
+
+      final result = await checkUpdate(
+        client: client,
+        timeout: const Duration(milliseconds: 200),
+        totalTimeout: const Duration(seconds: 3),
+        sources: [_slowSource, _backupSource],
+      );
+      expect(result, isA<UpdateAvailable>());
+      expect((result as UpdateAvailable).source, _backupSource);
+      expect(requests.map((url) => url.host), ['slow.example', 'backup.example']);
+    });
+
+    test('第一个来源 404，第二个来源已是最新', () async {
+      final client = MockClient((request) async {
+        if (request.url.host == 'missing.example') return http.Response('missing', 404);
+        return _manifestResponse(versionCode: 34);
+      });
+      addTearDown(client.close);
+
+      final result = await checkUpdate(
+        client: client,
+        sources: ['https://missing.example/update.json', _backupSource],
+      );
+      expect(result, isA<UpToDate>());
+      expect((result as UpToDate).source, _backupSource);
+    });
+
+    test('全部来源失败时逐条保留真实原因', () async {
+      final pending = Completer<http.Response>();
+      final client = MockClient((request) {
+        switch (request.url.host) {
+          case 'missing.example':
+            return Future.value(http.Response('missing', 404));
+          case 'slow.example':
+            return pending.future;
+          default:
+            return Future.value(http.Response('{', 200));
+        }
+      });
+      addTearDown(client.close);
+
+      final result = await checkUpdate(
+        client: client,
+        timeout: const Duration(milliseconds: 200),
+        totalTimeout: const Duration(seconds: 3),
+        sources: [
+          'https://missing.example/update.json',
+          _slowSource,
+          'https://bad.example/update.json',
+        ],
+      );
+      expect(result, isA<UpdateCheckFailed>());
+      final failed = result as UpdateCheckFailed;
+      expect(failed.failures, hasLength(3));
+      expect(failed.failures[0].source, 'https://missing.example/update.json');
+      expect(failed.failures[0].reason, contains('HTTP 404'));
+      expect(failed.failures[1].source, _slowSource);
+      expect(failed.failures[1].reason, contains('超时'));
+      expect(failed.failures[2].reason, contains('清单不合法'));
+      expect(failed.failures[2].reason, contains('不是合法 JSON'));
+      expect(failed.detail, contains('missing.example'));
+      expect(failed.detail, contains('slow.example'));
+      expect(failed.detail, contains('bad.example'));
+      expect(failed.firstReason, failed.failures.first.reason);
+    });
+
+    test('清单字段不合法报「清单不合法」，不冒充网络错误', () async {
+      final client = MockClient((_) async {
+        final manifest = _manifest()..['sha256'] = 'not-a-hash';
+        return http.Response.bytes(utf8.encode(jsonEncode(manifest)), 200);
+      });
+      addTearDown(client.close);
+
+      final result = await checkUpdate(client: client, sources: [_backupSource]);
+      expect(result, isA<UpdateCheckFailed>());
+      final failure = (result as UpdateCheckFailed).failures.single;
+      expect(failure.reason, contains('清单不合法'));
+      expect(failure.reason, contains('sha256'));
+      expect(failure.reason, isNot(contains('请求失败')));
+      expect(failure.reason, isNot(contains('异常')));
+    });
+
+    test('302 跳到 https 清单地址照常使用', () async {
+      final requests = <Uri>[];
+      final client = MockClient((request) async {
+        requests.add(request.url);
+        if (requests.length == 1) {
+          return http.Response('', 302, headers: {'location': 'https://cdn.example/update.json'});
+        }
+        return _manifestResponse();
+      });
+      addTearDown(client.close);
+
+      final result = await checkUpdate(client: client, sources: [_redirectSource]);
+      expect(result, isA<UpdateAvailable>());
+      expect(requests, hasLength(2));
+      expect(requests.last, Uri.parse('https://cdn.example/update.json'));
+    });
+
+    test('302 跳到 http 被拒并说明原因', () async {
+      final requests = <Uri>[];
+      final client = MockClient((request) async {
+        requests.add(request.url);
+        return http.Response('', 302, headers: {'location': 'http://example.com/update.json'});
+      });
+      addTearDown(client.close);
+
+      final result = await checkUpdate(client: client, sources: [_redirectSource]);
+      expect(result, isA<UpdateCheckFailed>());
+      final failure = (result as UpdateCheckFailed).failures.single;
+      expect(requests, hasLength(1));
+      expect(failure.reason, contains('https'));
+      expect(failure.reason, contains('http://example.com/update.json'));
+    });
+
+    test('已是最新时不再请求后续来源', () async {
+      final requests = <Uri>[];
+      final client = MockClient((request) async {
+        requests.add(request.url);
+        return _manifestResponse(versionCode: 34);
+      });
+      addTearDown(client.close);
+
+      final result = await checkUpdate(client: client, sources: [_siteSource, _backupSource]);
+      expect(result, isA<UpToDate>());
+      expect((result as UpToDate).source, _siteSource);
+      expect(requests, hasLength(1));
+    });
+
+    test('拿不到本机版本号时报查不了，且不发请求', () async {
+      messenger.setMockMethodCallHandler(_platform, null);
+      var requests = 0;
+      final client = MockClient((_) async {
+        requests++;
+        return http.Response('', 404);
+      });
+      addTearDown(client.close);
+
+      final result = await checkUpdate(client: client);
+      expect(result, isA<UpdateCheckFailed>());
+      final failed = result as UpdateCheckFailed;
+      expect(failed.failures.single.source, '本机版本号');
+      expect(failed.failures.single.reason, contains('appBuild'));
+      expect(requests, 0);
+    });
+  });
+
+  group('downloadUpdate', () {
+    late Directory temp;
+    late UpdateInfo update;
+
+    setUp(() async {
+      temp = await Directory.systemTemp.createTemp('deeply_update_test_');
+      update = parseUpdate(_manifest(mirrors: [_mirror]), _manifestUrl, 34)!;
+    });
+
+    tearDown(() async => temp.delete(recursive: true));
+
+    test('主地址返回 500 时尝试镜像，清理旧包并返回已校验的文件', () async {
+      final old = File('${temp.path}/update/Deeply-34.apk');
+      await old.create(recursive: true);
+      final requests = <Uri>[];
+      final progress = <double>[];
+      final client = MockClient((request) async {
+        requests.add(request.url);
+        return request.url == Uri.parse(_mirror)
+            ? http.Response('apk', 200, headers: {'content-length': '3'})
+            : http.Response('', 500);
+      });
+      addTearDown(client.close);
+
+      final file = await downloadUpdate(
+        update,
+        progress.add,
+        client: client,
+        temporaryDirectory: () async => temp,
+        sha256File: (path) async {
+          expect(await File(path).readAsString(), 'apk');
+          return _sha256;
+        },
+      );
+      expect(requests, update.resolvedUrls);
+      expect(await old.exists(), isFalse);
+      expect(file.uri.pathSegments.last, 'Deeply-35.apk');
+      expect(await file.readAsString(), 'apk');
+      expect(progress.last, 1);
+    });
+
+    test('校验不一致时提示错误并删除 APK', () async {
+      final client = MockClient((_) async => http.Response('bad apk', 200));
+      addTearDown(client.close);
+
+      await expectLater(
+        downloadUpdate(
+          update,
+          (_) {},
+          client: client,
+          temporaryDirectory: () async => temp,
+          sha256File: (_) async => List.filled(64, 'b').join(),
+        ),
+        throwsA(isA<UpdateDownloadException>().having((error) => error.message, 'message', '安装包校验没通过，再试一次')),
+      );
+      expect(await Directory('${temp.path}/update').list().toList(), isEmpty);
+    });
+
+    test('校验期间取消会删除文件', () async {
+      final hashing = Completer<void>();
+      final digest = Completer<String>();
+      final cancellation = UpdateDownloadCancellation();
+      final client = MockClient((_) async => http.Response('apk', 200));
+      addTearDown(client.close);
+      final download = downloadUpdate(
+        update,
+        (_) {},
+        client: client,
+        temporaryDirectory: () async => temp,
+        sha256File: (_) {
+          hashing.complete();
+          return digest.future;
+        },
+        cancellation: cancellation,
+      );
+      final cancelled = expectLater(download, throwsA(isA<UpdateDownloadCancelled>()));
+      await hashing.future;
+      cancellation.cancel();
+      digest.complete(_sha256);
+      await cancelled;
+      expect(await Directory('${temp.path}/update').list().toList(), isEmpty);
+    });
+  });
+
+  for (final force in [false, true]) {
+    testWidgets('更新弹窗 force=$force 的关闭行为', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final update = parseUpdate(_manifest(minVersionCode: force ? 35 : 0), _manifestUrl, 34)!;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [prefsProvider.overrideWithValue(prefs)],
+          child: MaterialApp(
+            theme: buildTheme(Tok.light, 16),
+            home: Builder(
+              builder: (context) =>
+                  TextButton(onPressed: () => showUpdateSheet(context, update), child: const Text('打开')),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      expect(find.text('有新版本 2.0.2'), findsOneWidget);
+      expect(find.text('约 110 MB · 覆盖安装，数据不会丢'), findsOneWidget);
+      expect(find.text('立即更新'), findsOneWidget);
+      expect(find.text('以后再说'), force ? findsNothing : findsOneWidget);
+
+      if (force) {
+        await tester.tapAt(const Offset(10, 10));
+        await tester.drag(find.text('有新版本 2.0.2'), const Offset(0, 400));
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('立即更新'), findsOneWidget);
+        Navigator.of(tester.element(find.text('立即更新'))).pop();
+      } else {
+        await tester.tap(find.text('以后再说'));
+        expect(isUpdateSnoozed(prefs, update), isTrue);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('立即更新'), findsNothing);
+    });
+  }
+}

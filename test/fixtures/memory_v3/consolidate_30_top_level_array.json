@@ -1,0 +1,15 @@
+{
+  "name": "top_level_array",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "[{\"episode\":\"对方说春节想带林夏回天水见爸妈。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"event\",\"text\":\"春节想带林夏回天水见爸妈\",\"msgs\":[\"m280\"]}]}]",
+  "expect": {
+    "episode": true,
+    "applied": [0],
+    "rejected": []
+  }
+}

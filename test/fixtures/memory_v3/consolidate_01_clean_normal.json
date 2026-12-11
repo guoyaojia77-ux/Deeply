@@ -1,0 +1,18 @@
+{
+  "name": "clean_normal",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [
+      {"id": "r_1", "scope": "user", "kind": "fact"},
+      {"id": "r_2", "scope": "character:c1", "kind": "event"}
+    ],
+    "profiles": {"user": 3, "character:c1": 2}
+  },
+  "raw": "{\"episode\":\"小禾说自己下周搬去杭州，林夏答应周末陪她看房。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"fact\",\"text\":\"叫小禾，在成都读研\",\"importance\":2,\"msgs\":[\"m12\"]},{\"op\":\"update\",\"target\":\"r_1\",\"text\":\"搬到了杭州（原来在成都）\",\"msgs\":[\"m17\"]},{\"op\":\"add\",\"scope\":\"character:c1\",\"kind\":\"event\",\"text\":\"答应周末陪她看房\",\"msgs\":[\"m18\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [0, 1, 2],
+    "rejected": []
+  }
+}

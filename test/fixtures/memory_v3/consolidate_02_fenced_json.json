@@ -1,0 +1,15 @@
+{
+  "name": "fenced_json",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {"user": 1}
+  },
+  "raw": "```json\n{\"episode\":\"对方提到妈妈下周做甲状腺手术，自己有点慌，林夏答应陪她去医院。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"fact\",\"text\":\"妈妈李秀兰下周做甲状腺手术\",\"importance\":3,\"msgs\":[\"m21\"]},{\"op\":\"add\",\"scope\":\"character:c1\",\"kind\":\"event\",\"text\":\"答应陪她去医院等手术\",\"msgs\":[\"m22\"]}]}\n```",
+  "expect": {
+    "episode": true,
+    "applied": [0, 1],
+    "rejected": []
+  }
+}

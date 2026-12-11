@@ -1,0 +1,15 @@
+{
+  "name": "profile_version_mismatch",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1"],
+    "related": [],
+    "profiles": {"user": 3, "character:c1": 2}
+  },
+  "raw": "{\"episode\":\"这一段大多是日常近况，林夏顺手更新了一下自己的档案。\",\"ops\":[{\"op\":\"profile\",\"scope\":\"character:c1\",\"text\":\"林夏，杭州人，社区医院护士，说话软，爱操心。\",\"basedOnVersion\":1},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"event\",\"text\":\"最近在准备一级建造师考试\",\"msgs\":[\"m23\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [1],
+    "rejected": [{"index": 0, "reason": "profile_version"}]
+  }
+}

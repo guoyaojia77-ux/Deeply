@@ -1,0 +1,11 @@
+{
+  "type": "plugin",
+  "api": 2,
+  "id": "bubble-style",
+  "name": "气泡样式",
+  "version": "1.0.0",
+  "author": "Deeply",
+  "description": "给用户和助手气泡换三套预设：清晨、夜航、纸页；随时可以恢复成跟随主题。",
+  "main": "main.js",
+  "permissions": ["appearance", "slots", "storage"]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "api_key_shape",
+  "request": {
+    "mode": "ask",
+    "scopes": ["user", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"用户贴了一把新钥匙，让助手帮忙换上。\",\"ops\":[{\"op\":\"add\",\"scope\":\"chat:ch1\",\"kind\":\"event\",\"text\":\"用户贴了新钥匙要求替换\",\"msgs\":[\"m50\"]},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"fact\",\"text\":\"新钥匙 sk-live-9f8a7b6c5d4e3f2a1b0c\",\"msgs\":[\"m50\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [0],
+    "rejected": [{"index": 1, "reason": "privacy"}]
+  }
+}

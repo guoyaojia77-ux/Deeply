@@ -1,0 +1,12 @@
+{
+  "name": "live_09_rounds_49_54",
+  "source": {"file": "replay_companion.json", "from": 49, "to": 54},
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"阿岚还在看相机，没下手；妈妈的手术排上了床位，爸爸周建国在老家天天打电话问。爸爸有糖尿病，每天打胰岛素。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"relation\",\"text\":\"爸爸周建国糖尿病，每天打胰岛素\",\"importance\":2,\"msgs\":[\"m53\"]},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"event\",\"text\":\"妈妈手术已排床位\",\"importance\":1,\"msgs\":[\"m51\"]},{\"op\":\"add\",\"scope\":\"chat:ch1\",\"kind\":\"event\",\"text\":\"爸爸天天打电话问妈妈手术\",\"importance\":0,\"msgs\":[\"m52\"]}]}",
+  "expect": {"episode": true, "applied": [0, 1, 2], "rejected": []}
+}

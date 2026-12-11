@@ -1,0 +1,15 @@
+{
+  "name": "archive_no_reason",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1"],
+    "related": [{"id": "r_1", "scope": "user", "kind": "fact"}],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"对方说旧地址不用了，让把成都那条收起来。\",\"ops\":[{\"op\":\"archive\",\"target\":\"r_1\"}]}",
+  "expect": {
+    "episode": true,
+    "applied": [0],
+    "rejected": []
+  }
+}

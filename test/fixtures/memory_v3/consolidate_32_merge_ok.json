@@ -1,0 +1,18 @@
+{
+  "name": "merge_ok",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1"],
+    "related": [
+      {"id": "r_1", "scope": "user", "kind": "preference"},
+      {"id": "r_2", "scope": "user", "kind": "preference"}
+    ],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"对方说不吃辣也不吃香菜，两件事可以并成一条。\",\"ops\":[{\"op\":\"merge\",\"targets\":[\"r_1\",\"r_2\"],\"kind\":\"preference\",\"text\":\"不吃辣，也不吃香菜\"}]}",
+  "expect": {
+    "episode": true,
+    "applied": [0],
+    "rejected": []
+  }
+}

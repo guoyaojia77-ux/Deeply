@@ -1,0 +1,15 @@
+{
+  "name": "scope_not_allowed",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"对方聊到每周三晚上打羽毛球，也提到公司新来的同事。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"preference\",\"text\":\"每周三晚上打羽毛球\",\"msgs\":[\"m38\"]},{\"op\":\"add\",\"scope\":\"character:c9\",\"kind\":\"fact\",\"text\":\"新同事姓陈\",\"msgs\":[\"m39\"]},{\"op\":\"add\",\"scope\":\"chat:ch1\",\"kind\":\"event\",\"text\":\"聊到公司新来的同事\",\"msgs\":[\"m39\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [0, 2],
+    "rejected": [{"index": 1, "reason": "scope_denied"}]
+  }
+}

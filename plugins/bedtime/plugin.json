@@ -1,0 +1,11 @@
+{
+  "type": "plugin",
+  "api": 2,
+  "id": "bedtime",
+  "name": "睡前模式",
+  "version": "1.0.0",
+  "author": "Deeply",
+  "description": "＋菜单一键进入睡前模式：回答更短更轻，气泡调暗，对话顶上有提示条，回答末尾加个月亮。",
+  "main": "main.js",
+  "permissions": ["request.write", "prompt", "reply.write", "slots", "storage", "appearance"]
+}

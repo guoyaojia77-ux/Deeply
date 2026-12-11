@@ -1,0 +1,15 @@
+{
+  "name": "no_msgs",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"对方说大学在兰州读的，最想念那边的牛肉面。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"fact\",\"text\":\"大学在兰州读的\",\"importance\":1},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"preference\",\"text\":\"想念兰州的牛肉面\"}]}",
+  "expect": {
+    "episode": true,
+    "applied": [0, 1],
+    "rejected": []
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "archive_with_reason",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1"],
+    "related": [{"id": "r_2", "scope": "character:c1", "kind": "event"}],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"对方说猫已经送人了，以后不养了。\",\"ops\":[{\"op\":\"archive\",\"target\":\"r_2\",\"reason\":\"用户说猫已经送人了\"},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"fact\",\"text\":\"团子已经送人，以后不养猫\",\"importance\":2,\"msgs\":[\"m95\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [0, 1],
+    "rejected": []
+  }
+}

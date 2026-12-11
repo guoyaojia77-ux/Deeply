@@ -1,0 +1,11 @@
+{
+  "type": "plugin",
+  "api": 2,
+  "id": "md-cards",
+  "name": "卡片代码块",
+  "version": "1.0.0",
+  "author": "Deeply",
+  "description": "把回答里的 ```card 代码块画成一张原生卡片：标题、正文和要点列表。",
+  "main": "main.js",
+  "permissions": ["render"]
+}

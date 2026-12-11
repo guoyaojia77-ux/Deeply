@@ -1,0 +1,15 @@
+{
+  "name": "update_ok",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1"],
+    "related": [{"id": "r_2", "scope": "character:c1", "kind": "event"}],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"林夏原来答应周三陪对方看房，后来改成了周六。\",\"ops\":[{\"op\":\"update\",\"target\":\"r_2\",\"text\":\"答应周六陪她看房（原来说周三）\",\"msgs\":[\"m100\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [0],
+    "rejected": []
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "extra_fields_ignored",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"对方想领养一只黑狗，名字都想好了叫煤球。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"event\",\"text\":\"想领养一只黑狗，起名煤球\",\"confidence\":0.92,\"evidence\":[\"m150\"]}],\"note\":\"这一段的重点就这一条\"}",
+  "expect": {
+    "episode": true,
+    "applied": [0],
+    "rejected": []
+  }
+}

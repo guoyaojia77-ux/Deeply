@@ -1,0 +1,15 @@
+{
+  "name": "rp_writes_user",
+  "request": {
+    "mode": "rp",
+    "scopes": ["character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {"character:c1": 5}
+  },
+  "raw": "{\"episode\":\"沈砚在霞飞路 73 号把半枚铜钱推给顾云舟，告诉他名单藏在留声机里。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"fact\",\"text\":\"顾云舟是地下党\",\"msgs\":[\"m55\"]},{\"op\":\"add\",\"scope\":\"character:c1\",\"kind\":\"setting\",\"text\":\"霞飞路 73 号是一家钟表店\",\"msgs\":[\"m55\"]},{\"op\":\"add\",\"scope\":\"chat:ch1\",\"kind\":\"event\",\"text\":\"名单藏在留声机的唱片夹层\",\"importance\":2,\"msgs\":[\"m56\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [1, 2],
+    "rejected": [{"index": 0, "reason": "scope_denied"}]
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "prose_wrapped",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "好的，这一段我整理成下面这样：\n{\"episode\":\"对方养了一只三岁的橘猫叫团子，今天团子把键盘踩坏了。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"fact\",\"text\":\"养了一只橘猫叫团子，三岁\",\"msgs\":[\"m9\"]},{\"op\":\"add\",\"scope\":\"chat:ch1\",\"kind\":\"event\",\"text\":\"团子把键盘踩坏了\",\"importance\":0,\"msgs\":[\"m9\"]}]}\n以上是这一段的整理结果。",
+  "expect": {
+    "episode": true,
+    "applied": [0, 1],
+    "rejected": []
+  }
+}

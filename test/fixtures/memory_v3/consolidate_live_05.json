@@ -1,0 +1,12 @@
+{
+  "name": "live_05_rounds_25_30",
+  "source": {"file": "replay_companion.json", "from": 25, "to": 30},
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"阿岚说一翻书就困，考过要请林夏吃饭；他大学在兰州读的，一周吃五次牛肉面。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"fact\",\"text\":\"大学在兰州读的\",\"importance\":1,\"msgs\":[\"m28\"]},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"preference\",\"text\":\"爱吃兰州牛肉面，一周能吃五次\",\"importance\":1,\"msgs\":[\"m29\"]},{\"op\":\"add\",\"scope\":\"character:c1\",\"kind\":\"event\",\"text\":\"答应考过一建请林夏吃饭\",\"importance\":0,\"msgs\":[\"m27\"]}]}",
+  "expect": {"episode": true, "applied": [0, 1, 2], "rejected": []}
+}

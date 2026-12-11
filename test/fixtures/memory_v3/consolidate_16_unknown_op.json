@@ -1,0 +1,15 @@
+{
+  "name": "unknown_op",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [{"id": "r_1", "scope": "user", "kind": "preference"}],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"对方说以后别叫他宝贝，叫阿岚就行。\",\"ops\":[{\"op\":\"delete\",\"target\":\"r_1\"},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"preference\",\"text\":\"叫他阿岚，别叫宝贝\",\"importance\":2,\"msgs\":[\"m2\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [1],
+    "rejected": [{"index": 0, "reason": "op_invalid"}]
+  }
+}

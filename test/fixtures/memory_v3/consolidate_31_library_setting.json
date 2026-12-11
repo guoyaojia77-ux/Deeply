@@ -1,0 +1,15 @@
+{
+  "name": "library_setting",
+  "request": {
+    "mode": "ask",
+    "scopes": ["user", "chat:ch1", "library:lib1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"用户补了一条民国上海的街景设定，要存进写小说的知识库。\",\"ops\":[{\"op\":\"add\",\"scope\":\"library:lib1\",\"kind\":\"setting\",\"title\":\"霞飞路 73 号\",\"text\":\"霞飞路 73 号是一家钟表店，老板姓何，后门通弄堂。\",\"importance\":2,\"msgs\":[\"m110\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [0],
+    "rejected": []
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "missing_episode",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"fact\",\"text\":\"在杭州做地铁信号工程师\",\"msgs\":[\"m5\"]}]}",
+  "expect": {
+    "episode": false,
+    "applied": [],
+    "rejected": []
+  }
+}

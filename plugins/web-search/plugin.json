@@ -1,0 +1,21 @@
+{
+  "type": "plugin",
+  "api": 1,
+  "id": "web-search",
+  "name": "联网搜索",
+  "version": "1.0.0",
+  "author": "Deeply",
+  "description": "给没有原生联网的线路（中转站、第三方钥匙）补上联网：打开地球开关，发消息前先搜一遍交给模型；模型也能自己调用搜索。免钥匙，国内直连（360 搜索，必应备用）。",
+  "main": "main.js",
+  "permissions": ["network:m.so.com", "network:cn.bing.com", "network:www.bing.com", "prompt", "tools", "chat.read"],
+  "settings": [
+    {"key": "engine", "label": "搜索引擎", "type": "select", "default": "auto",
+     "options": [{"value": "auto", "label": "自动（360 优先，必应备用）"}, {"value": "so360", "label": "只用 360"}, {"value": "bing", "label": "只用必应"}]},
+    {"key": "count", "label": "每次取几条结果", "type": "number", "default": 6, "min": 1, "max": 10},
+    {"key": "skipNative", "label": "官方钥匙已开原生联网时不重复搜", "type": "toggle", "default": true}
+  ],
+  "contributes": {
+    "toggles":  [{"id": "web", "label": "联网", "icon": "language", "place": "topbar", "default": false}],
+    "commands": [{"id": "search", "name": "联网搜一下", "sub": "把输入框里的话联网搜索后再发", "icon": "search", "place": "plus"}]
+  }
+}

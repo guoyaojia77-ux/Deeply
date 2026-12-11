@@ -1,0 +1,15 @@
+{
+  "type": "plugin",
+  "api": 1,
+  "id": "notes",
+  "name": "便签本",
+  "version": "1.0.0",
+  "author": "Deeply",
+  "description": "长按回答「收进便签」，攒下喜欢的句子；在 ＋ 菜单打开便签本翻看、放回输入框、删除，还能一键换上便签纸主题。",
+  "main": "main.js",
+  "permissions": ["storage", "ui", "appearance"],
+  "contributes": {
+    "commands": [{"id": "save", "name": "收进便签", "icon": "book", "place": "message"}],
+    "panels":   [{"id": "main", "title": "便签本", "page": "ui/index.html", "place": "plus", "icon": "book"}]
+  }
+}

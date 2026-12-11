@@ -1,0 +1,15 @@
+{
+  "name": "two_objects_first_wins",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"对方说妹妹周悦今年高考，想学建筑。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"relation\",\"text\":\"妹妹周悦今年高考，想学建筑\",\"importance\":2,\"msgs\":[\"m235\"]}]}\n{\"episode\":\"这一段没有别的内容。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"fact\",\"text\":\"妹妹叫周悦\",\"msgs\":[\"m235\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [0],
+    "rejected": []
+  }
+}

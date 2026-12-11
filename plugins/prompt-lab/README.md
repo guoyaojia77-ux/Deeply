@@ -1,0 +1,1 @@
+在 `request.build` 里往 system 片段追加一段自己的风格提示，并把 `params.temperature` 改成面板里调的值；设置页末尾的「提示词实验室」卡片用 `settings.sections` 插槽画出来，含开关、0–2 的滑杆、平衡/简短/详细/故事感四档下拉和恢复默认，改动写在插件私有存储里，重启后还在（v2 目前没有 `settings.set`，所以没有写进 manifest 设置页）。它只改请求、不读对话内容，权限是 `request.write`、`prompt`、`slots`、`storage`；因为契约还没有 `request.purpose`，后台摘要/记忆提取的请求暂时也会带上这段提示，等契约补了再收窄。

@@ -1,0 +1,12 @@
+{
+  "name": "live_07_rounds_37_42",
+  "source": {"file": "replay_companion.json", "from": 37, "to": 42},
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "好的，这一段我整理成下面这样：\n{\"episode\":\"阿岚谢林夏没劝他赶紧找下一个；他说每周三去城西体育馆打羽毛球，被一位退休大爷虐得挺开心。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"preference\",\"text\":\"不喜欢被劝赶紧找下一个\",\"importance\":2,\"msgs\":[\"m37\"]}]}\n以上。",
+  "expect": {"episode": true, "applied": [0], "rejected": []}
+}

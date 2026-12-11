@@ -1,0 +1,15 @@
+{
+  "name": "bad_kind",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"对方说对芒果过敏，喜欢喝冰美式，聊到最近在准备考试。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"preference\",\"text\":\"对芒果过敏\",\"importance\":2,\"msgs\":[\"m18\"]},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"profile\",\"text\":\"小禾，杭州人\",\"msgs\":[\"m19\"]},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"preference\",\"text\":\"喜欢喝冰美式\",\"msgs\":[\"m20\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [0, 2],
+    "rejected": [{"index": 1, "reason": "kind_invalid"}]
+  }
+}

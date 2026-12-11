@@ -1,0 +1,12 @@
+{
+  "name": "live_03_rounds_13_18",
+  "source": {"file": "replay_companion.json", "from": 13, "to": 18},
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "这一段我整理如下：\n{\"episode\":\"阿岚的妈妈李秀兰下周做甲状腺手术，他请了三天假陪她，心里有点慌；他对芒果过敏，喝到芒果会起疹子。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"relation\",\"text\":\"妈妈李秀兰下周做甲状腺手术\",\"importance\":3,\"msgs\":[\"m13\"]},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"event\",\"text\":\"请了三天假陪妈妈手术\",\"importance\":1,\"msgs\":[\"m15\"]},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"preference\",\"text\":\"对芒果过敏\",\"importance\":2,\"msgs\":[\"m18\"]}]}\n以上是这一段。",
+  "expect": {"episode": true, "applied": [0, 1, 2], "rejected": []}
+}

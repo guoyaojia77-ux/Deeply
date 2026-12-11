@@ -1,0 +1,12 @@
+{
+  "name": "live_08_rounds_43_48",
+  "source": {"file": "replay_companion.json", "from": 43, "to": 48},
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"阿岚不吃香菜，闻到就想吐；他想攒钱买一台二手富士 X100V。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"preference\",\"text\":\"不吃香菜，闻到就想吐\",\"importance\":2,\"msgs\":[\"m43\"]},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"event\",\"text\":\"想攒钱买二手富士 X100V\",\"importance\":2,\"msgs\":[\"m48\"]}]}",
+  "expect": {"episode": true, "applied": [0, 1], "rejected": []}
+}

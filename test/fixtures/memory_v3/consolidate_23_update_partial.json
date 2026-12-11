@@ -1,0 +1,15 @@
+{
+  "name": "update_partial",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1"],
+    "related": [{"id": "r_1", "scope": "user", "kind": "fact"}],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"对方确认工作换了，从地铁公司去了设计院。\",\"ops\":[{\"op\":\"update\",\"target\":\"r_1\",\"kind\":\"fact\",\"importance\":2,\"msgs\":[\"m80\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [0],
+    "rejected": []
+  }
+}

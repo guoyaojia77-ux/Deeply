@@ -1,0 +1,12 @@
+{
+  "name": "live_06_rounds_31_36",
+  "source": {"file": "replay_companion.json", "from": 31, "to": 36},
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"阿岚路过面馆想起兰州；他和女朋友分开三个月，还没缓过来，说下班回家屋里太安静，猫又不会说话。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"event\",\"text\":\"和女朋友分开三个月，还没缓过来\",\"importance\":2,\"msgs\":[\"m33\"]}]}",
+  "expect": {"episode": true, "applied": [0], "rejected": []}
+}

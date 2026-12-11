@@ -1,0 +1,686 @@
+{
+ "schema": 1,
+ "id": "fox",
+ "name": "狐",
+ "author": "Deeply 原创",
+ "license": "Deeply 原创角色，可随 Deeply 使用",
+ "description": "浅金色狐耳少年，嘴上坏笑，其实很黏人。",
+ "pixelArt": false,
+ "canvas": {
+  "w": 256,
+  "h": 256
+ },
+ "anchor": {
+  "x": 128.0,
+  "baseline": 248
+ },
+ "perch": {
+  "line": 0.55
+ },
+ "display": {
+  "scale": 1.6
+ },
+ "moods": {
+  "平静": "idle",
+  "开心": "mood-happy",
+  "害羞": "mood-shy",
+  "生气": "mood-angry",
+  "难过": "mood-sad",
+  "困了": "sleeping",
+  "惊讶": "mood-surprised"
+ },
+ "states": {
+  "发呆": "idle",
+  "思考中": "thinking",
+  "回复中": "typing",
+  "回复完成": "happy",
+  "等你回应": "notification",
+  "出错": "error",
+  "睡着": "sleeping",
+  "被戳": "poke-left"
+ },
+ "animations": {
+  "idle": {
+   "sheet": "idle.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 4,
+   "loop": true,
+   "loopFrom": 0,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 900
+    },
+    {
+     "i": 1,
+     "ms": 900
+    },
+    {
+     "i": 0,
+     "ms": 900
+    },
+    {
+     "i": 1,
+     "ms": 900
+    },
+    {
+     "i": 2,
+     "ms": 600
+    },
+    {
+     "i": 0,
+     "ms": 900
+    },
+    {
+     "i": 3,
+     "ms": 130
+    },
+    {
+     "i": 0,
+     "ms": 900
+    },
+    {
+     "i": 1,
+     "ms": 900
+    }
+   ]
+  },
+  "thinking": {
+   "sheet": "thinking.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 5,
+   "loop": true,
+   "loopFrom": 3,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 110
+    },
+    {
+     "i": 1,
+     "ms": 110
+    },
+    {
+     "i": 2,
+     "ms": 110
+    },
+    {
+     "i": 3,
+     "ms": 1400
+    },
+    {
+     "i": 4,
+     "ms": 1200
+    }
+   ]
+  },
+  "typing": {
+   "sheet": "typing.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 5,
+   "loop": true,
+   "loopFrom": 3,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 110
+    },
+    {
+     "i": 1,
+     "ms": 110
+    },
+    {
+     "i": 2,
+     "ms": 110
+    },
+    {
+     "i": 3,
+     "ms": 220
+    },
+    {
+     "i": 4,
+     "ms": 220
+    }
+   ]
+  },
+  "happy": {
+   "sheet": "happy.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 5,
+   "loop": true,
+   "loopFrom": 3,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 110
+    },
+    {
+     "i": 1,
+     "ms": 110
+    },
+    {
+     "i": 2,
+     "ms": 110
+    },
+    {
+     "i": 3,
+     "ms": 450
+    },
+    {
+     "i": 4,
+     "ms": 450
+    }
+   ]
+  },
+  "sleeping": {
+   "sheet": "sleeping.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 5,
+   "loop": true,
+   "loopFrom": 3,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 260
+    },
+    {
+     "i": 1,
+     "ms": 260
+    },
+    {
+     "i": 2,
+     "ms": 260
+    },
+    {
+     "i": 3,
+     "ms": 1300
+    },
+    {
+     "i": 4,
+     "ms": 1300
+    }
+   ]
+  },
+  "error": {
+   "sheet": "error.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 5,
+   "loop": true,
+   "loopFrom": 3,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 110
+    },
+    {
+     "i": 1,
+     "ms": 110
+    },
+    {
+     "i": 2,
+     "ms": 110
+    },
+    {
+     "i": 3,
+     "ms": 1200
+    },
+    {
+     "i": 4,
+     "ms": 900
+    }
+   ]
+  },
+  "react-drag": {
+   "sheet": "react-drag.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 8,
+   "loop": true,
+   "loopFrom": 3,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 70
+    },
+    {
+     "i": 1,
+     "ms": 110
+    },
+    {
+     "i": 2,
+     "ms": 110
+    },
+    {
+     "i": 3,
+     "ms": 260
+    },
+    {
+     "i": 4,
+     "ms": 300
+    },
+    {
+     "i": 3,
+     "ms": 220
+    },
+    {
+     "i": 5,
+     "ms": 300
+    },
+    {
+     "i": 3,
+     "ms": 260
+    },
+    {
+     "i": 4,
+     "ms": 300
+    },
+    {
+     "i": 3,
+     "ms": 220
+    },
+    {
+     "i": 5,
+     "ms": 300
+    },
+    {
+     "i": 6,
+     "ms": 160
+    },
+    {
+     "i": 3,
+     "ms": 400
+    },
+    {
+     "i": 7,
+     "ms": 140
+    },
+    {
+     "i": 3,
+     "ms": 120
+    },
+    {
+     "i": 7,
+     "ms": 140
+    },
+    {
+     "i": 3,
+     "ms": 300
+    }
+   ]
+  },
+  "poke-left": {
+   "sheet": "poke-left.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 2,
+   "loop": true,
+   "loopFrom": 0,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 90
+    },
+    {
+     "i": 1,
+     "ms": 500
+    }
+   ]
+  },
+  "notification": {
+   "sheet": "notification.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 5,
+   "loop": true,
+   "loopFrom": 3,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 110
+    },
+    {
+     "i": 1,
+     "ms": 110
+    },
+    {
+     "i": 2,
+     "ms": 110
+    },
+    {
+     "i": 3,
+     "ms": 1600
+    },
+    {
+     "i": 4,
+     "ms": 160
+    }
+   ]
+  },
+  "mood-happy": {
+   "sheet": "mood-happy.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 5,
+   "loop": true,
+   "loopFrom": 3,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 110
+    },
+    {
+     "i": 1,
+     "ms": 110
+    },
+    {
+     "i": 2,
+     "ms": 110
+    },
+    {
+     "i": 3,
+     "ms": 450
+    },
+    {
+     "i": 4,
+     "ms": 450
+    }
+   ]
+  },
+  "mood-shy": {
+   "sheet": "mood-shy.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 5,
+   "loop": true,
+   "loopFrom": 3,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 160
+    },
+    {
+     "i": 1,
+     "ms": 160
+    },
+    {
+     "i": 2,
+     "ms": 160
+    },
+    {
+     "i": 3,
+     "ms": 1800
+    },
+    {
+     "i": 4,
+     "ms": 900
+    }
+   ]
+  },
+  "mood-angry": {
+   "sheet": "mood-angry.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 5,
+   "loop": true,
+   "loopFrom": 3,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 110
+    },
+    {
+     "i": 1,
+     "ms": 110
+    },
+    {
+     "i": 2,
+     "ms": 110
+    },
+    {
+     "i": 3,
+     "ms": 700
+    },
+    {
+     "i": 4,
+     "ms": 300
+    }
+   ]
+  },
+  "mood-sad": {
+   "sheet": "mood-sad.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 5,
+   "loop": true,
+   "loopFrom": 3,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 220
+    },
+    {
+     "i": 1,
+     "ms": 220
+    },
+    {
+     "i": 2,
+     "ms": 220
+    },
+    {
+     "i": 3,
+     "ms": 2000
+    },
+    {
+     "i": 4,
+     "ms": 700
+    }
+   ]
+  },
+  "mood-surprised": {
+   "sheet": "mood-surprised.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 5,
+   "loop": true,
+   "loopFrom": 3,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 80
+    },
+    {
+     "i": 1,
+     "ms": 80
+    },
+    {
+     "i": 2,
+     "ms": 80
+    },
+    {
+     "i": 3,
+     "ms": 1600
+    },
+    {
+     "i": 4,
+     "ms": 160
+    }
+   ]
+  },
+  "perch-idle": {
+   "sheet": "perch-idle.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 4,
+   "loop": true,
+   "loopFrom": 0,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 900
+    },
+    {
+     "i": 1,
+     "ms": 900
+    },
+    {
+     "i": 0,
+     "ms": 900
+    },
+    {
+     "i": 2,
+     "ms": 600
+    },
+    {
+     "i": 0,
+     "ms": 900
+    },
+    {
+     "i": 3,
+     "ms": 130
+    },
+    {
+     "i": 0,
+     "ms": 900
+    },
+    {
+     "i": 1,
+     "ms": 900
+    }
+   ]
+  },
+  "perch-thinking": {
+   "sheet": "perch-thinking.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 5,
+   "loop": true,
+   "loopFrom": 3,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 110
+    },
+    {
+     "i": 1,
+     "ms": 110
+    },
+    {
+     "i": 2,
+     "ms": 110
+    },
+    {
+     "i": 3,
+     "ms": 1500
+    },
+    {
+     "i": 4,
+     "ms": 400
+    }
+   ]
+  },
+  "perch-typing": {
+   "sheet": "perch-typing.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 5,
+   "loop": true,
+   "loopFrom": 3,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 110
+    },
+    {
+     "i": 1,
+     "ms": 110
+    },
+    {
+     "i": 2,
+     "ms": 110
+    },
+    {
+     "i": 3,
+     "ms": 220
+    },
+    {
+     "i": 4,
+     "ms": 220
+    }
+   ]
+  },
+  "perch-happy": {
+   "sheet": "perch-happy.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 5,
+   "loop": true,
+   "loopFrom": 3,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 110
+    },
+    {
+     "i": 1,
+     "ms": 110
+    },
+    {
+     "i": 2,
+     "ms": 110
+    },
+    {
+     "i": 3,
+     "ms": 500
+    },
+    {
+     "i": 4,
+     "ms": 500
+    }
+   ]
+  },
+  "perch-peek": {
+   "sheet": "perch-peek.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 5,
+   "loop": true,
+   "loopFrom": 3,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 140
+    },
+    {
+     "i": 1,
+     "ms": 140
+    },
+    {
+     "i": 2,
+     "ms": 140
+    },
+    {
+     "i": 3,
+     "ms": 1600
+    },
+    {
+     "i": 4,
+     "ms": 140
+    },
+    {
+     "i": 3,
+     "ms": 1200
+    },
+    {
+     "i": 4,
+     "ms": 140
+    }
+   ]
+  }
+ }
+}

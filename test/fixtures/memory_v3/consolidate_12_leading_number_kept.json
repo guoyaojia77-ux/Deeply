@@ -1,0 +1,15 @@
+{
+  "name": "leading_number_kept",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"对方说自己有 3 个孩子，老大叫果果；2026 年 5 月结的婚。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"fact\",\"text\":\"有 3 个孩子，老大叫果果\",\"importance\":2,\"msgs\":[\"m52\"]},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"event\",\"text\":\"2026 年 5 月结婚\",\"msgs\":[\"m52\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [0, 1],
+    "rejected": []
+  }
+}

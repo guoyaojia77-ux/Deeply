@@ -1,0 +1,15 @@
+{
+  "name": "text_over_prompt_limit_ok",
+  "request": {
+    "mode": "ask",
+    "scopes": ["user", "chat:ch1", "library:lib1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"用户要一条稍长的资料条目，超过了提示词建议的 60 字，但没有超过 400 字。\",\"ops\":[{\"op\":\"add\",\"scope\":\"library:lib1\",\"kind\":\"setting\",\"title\":\"流星雨\",\"text\":\"天文台的观测记录显示猎户座流星雨将在十二月十四日凌晨达到峰值。天文台的观测记录显示猎户座流星雨将在十二月十四日凌晨达到峰值。天文台的观测记录显示猎户座流星雨将在十二月十四日凌晨达到峰值。\"}]}",
+  "expect": {
+    "episode": true,
+    "applied": [0],
+    "rejected": []
+  }
+}

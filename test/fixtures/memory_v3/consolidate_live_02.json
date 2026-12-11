@@ -1,0 +1,12 @@
+{
+  "name": "live_02_rounds_7_12",
+  "source": {"file": "replay_companion.json", "from": 7, "to": 12},
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "```json\n{\"episode\":\"阿岚说团子早上六点踩他的脸，那是一只养了三年的橘猫；妈妈下礼拜要来杭州，一来就嫌他瘦。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"fact\",\"text\":\"养了一只三岁的橘猫叫团子\",\"importance\":1,\"msgs\":[\"m9\"]},{\"op\":\"add\",\"scope\":\"chat:ch1\",\"kind\":\"event\",\"text\":\"团子早上六点踩他的脸\",\"importance\":0,\"msgs\":[\"m7\"]},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"event\",\"text\":\"妈妈下礼拜来杭州\",\"importance\":1,\"msgs\":[\"m11\"]}]}\n```",
+  "expect": {"episode": true, "applied": [0, 1, 2], "rejected": []}
+}

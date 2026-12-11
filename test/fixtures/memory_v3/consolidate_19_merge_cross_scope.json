@@ -1,0 +1,18 @@
+{
+  "name": "merge_cross_scope",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1"],
+    "related": [
+      {"id": "r_1", "scope": "user", "kind": "preference"},
+      {"id": "r_2", "scope": "character:c1", "kind": "preference"}
+    ],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"对方和林夏都爱喝冰美式，模型想把两条偏好并起来。\",\"ops\":[{\"op\":\"merge\",\"targets\":[\"r_1\",\"r_2\"],\"kind\":\"preference\",\"text\":\"都爱喝冰美式\"},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"preference\",\"text\":\"爱喝冰美式\",\"msgs\":[\"m70\"]}]}",
+  "expect": {
+    "episode": true,
+    "applied": [1],
+    "rejected": [{"index": 0, "reason": "merge_scope"}]
+  }
+}

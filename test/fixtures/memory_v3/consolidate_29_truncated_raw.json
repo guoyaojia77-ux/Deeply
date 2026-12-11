@@ -1,0 +1,15 @@
+{
+  "name": "truncated_raw",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"对方说去年在青海湖骑车摔过，左肩一直有旧伤。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"event\",\"text\":\"去年在青海湖骑车摔过，左肩有旧伤\",\"importance\":2,\"msgs\":[\"m190\"]},{\"op\":\"add\",\"scope\":\"user\",\"kind\"",
+  "expect": {
+    "episode": false,
+    "applied": [],
+    "rejected": []
+  }
+}

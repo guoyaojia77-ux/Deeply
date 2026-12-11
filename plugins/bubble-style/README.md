@@ -1,0 +1,1 @@
+用 `deeply.appearance.setComponentStyle('bubble.user' / 'bubble.assistant', style)` 给对话气泡换三套预设：清晨（浅蓝+白）、夜航（深蓝+深灰）、纸页（米色+纸白），设置页末尾的卡片里点一下立即生效，选择记在插件私有存储里，重启后还在；「跟随主题」用空样式 `{}` 把覆盖清掉，停用插件时宿主也会自动撤销。它只声明 `appearance`、`slots`、`storage`，不读对话、不联网。

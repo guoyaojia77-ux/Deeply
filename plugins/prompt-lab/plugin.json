@@ -1,0 +1,11 @@
+{
+  "type": "plugin",
+  "api": 2,
+  "id": "prompt-lab",
+  "name": "提示词实验室",
+  "version": "1.0.0",
+  "author": "Deeply",
+  "description": "在请求里加一段自己的风格提示、调温度，并在设置页放一个滑杆/开关/下拉的调节面板。",
+  "main": "main.js",
+  "permissions": ["request.write", "prompt", "slots", "storage"]
+}

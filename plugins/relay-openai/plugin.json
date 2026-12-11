@@ -1,0 +1,17 @@
+{
+  "type": "plugin",
+  "api": 2,
+  "id": "relay-openai",
+  "name": "中转站接入",
+  "version": "1.0.0",
+  "author": "Deeply",
+  "description": "把一个 OpenAI 兼容中转站接进 Deeply：模型弹层里出现你自己的来源，钥匙只留在本机。",
+  "main": "main.js",
+  "permissions": ["llm.provide", "network:user"],
+  "settings": [
+    {"key": "baseUrl", "type": "url", "label": "中转站地址", "hint": "例如 https://api.example.com/v1", "default": ""},
+    {"key": "key", "type": "secret", "label": "API Key", "hint": "只保存在本机，不会传给插件 JS"},
+    {"key": "models", "type": "text", "label": "模型列表", "hint": "逗号分隔，例如 gpt-4o-mini,deepseek-chat", "default": "gpt-4o-mini"},
+    {"key": "name", "type": "text", "label": "显示名称", "hint": "模型弹层里看到的来源名", "default": "我的中转"}
+  ]
+}

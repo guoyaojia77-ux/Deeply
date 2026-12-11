@@ -1,0 +1,15 @@
+{
+  "name": "episode_only",
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"这一段只是互相道晚安，没有值得长期记住的事。\",\"ops\":[]}",
+  "expect": {
+    "episode": true,
+    "applied": [],
+    "rejected": []
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "type": "plugin",
+  "api": 2,
+  "id": "keyword-memory",
+  "name": "关键词记忆",
+  "version": "1.0.0",
+  "author": "Deeply",
+  "description": "用关键词从你说的话里挑出值得记住的句子，存在插件自己的存储里；关掉内置记忆后由它顶上。",
+  "main": "main.js",
+  "permissions": ["memory.provide", "memory.write", "chat.read", "storage"],
+  "settings": [
+    {
+      "key": "keywords",
+      "type": "text",
+      "label": "触发词",
+      "hint": "逗号分隔；句子里出现这些词才可能被记住",
+      "default": "我叫,我是,我喜欢,我不喜欢,记住,别忘,生日,住在,工作,养了,讨厌,想要,计划,习惯"
+    }
+  ]
+}

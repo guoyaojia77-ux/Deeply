@@ -1,0 +1,12 @@
+{
+  "name": "live_01_rounds_1_6",
+  "source": {"file": "replay_companion.json", "from": 1, "to": 6},
+  "request": {
+    "mode": "companion",
+    "scopes": ["user", "character:c1", "chat:ch1"],
+    "related": [],
+    "profiles": {}
+  },
+  "raw": "{\"episode\":\"阿岚刚下夜班，说在地铁隧道里走了两万步；他在杭州做地铁信号，夜班多。他让林夏叫他阿岚，别叫宝贝。\",\"ops\":[{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"preference\",\"text\":\"叫他阿岚，别叫宝贝\",\"importance\":2,\"msgs\":[\"m2\"]},{\"op\":\"add\",\"scope\":\"user\",\"kind\":\"fact\",\"text\":\"在杭州做地铁信号，夜班多\",\"importance\":1,\"msgs\":[\"m5\"]},{\"op\":\"add\",\"scope\":\"chat:ch1\",\"kind\":\"event\",\"text\":\"夜班后在隧道走了两万步\",\"importance\":0,\"msgs\":[\"m4\"]}]}",
+  "expect": {"episode": true, "applied": [0, 1, 2], "rejected": []}
+}
