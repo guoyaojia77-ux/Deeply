@@ -152,25 +152,32 @@ String _clip(String s, int n) => s.length > n ? s.substring(0, n) : s;
 }
 
 class SkillStore {
-  SkillStore(this.dir, this.packs);
+  SkillStore(this.dir, this.packs, {Map<String, String>? unreadable}) : unreadable = unreadable ?? {};
   final Directory dir;
   final Map<String, SkillPack> packs;
+
+  /// 启动时读不了的技能文件：文件名 → 原因。文件原样留着不删，列表里照实显示
+  /// （不能悄悄跳过：更新后格式校验变严时，用户会以为技能丢了）。
+  final Map<String, String> unreadable;
   int _lastAddedTimestamp = 0;
   final _actionCards = <String, String>{};
 
-  static Future<SkillStore> open() async {
-    final dir = Directory('${(await getApplicationSupportDirectory()).path}/skills');
+  static Future<SkillStore> open({Directory? directory}) async {
+    final dir = directory ?? Directory('${(await getApplicationSupportDirectory()).path}/skills');
     final packs = <String, SkillPack>{};
+    final unreadable = <String, String>{};
     if (await dir.exists()) {
       await for (final f in dir.list()) {
         if (f is! File || !f.path.endsWith('.json')) continue;
         final id = f.uri.pathSegments.last.replaceAll('.json', '');
         try {
           packs[id] = SkillPack.fromJson(jsonDecode(await f.readAsString()) as Map<String, dynamic>, id: id);
-        } catch (_) {}
+        } catch (e) {
+          unreadable['$id.json'] = '$e';
+        }
       }
     }
-    return SkillStore(dir, packs);
+    return SkillStore(dir, packs, unreadable: unreadable);
   }
 
   /// 保存聊天里做好的技能。同名技能各存一份。
@@ -410,10 +417,13 @@ class SkillStore {
   }
 
   Future<void> reload() async {
-    final fresh = await open();
+    final fresh = await open(directory: dir);
     packs
       ..clear()
       ..addAll(fresh.packs);
+    unreadable
+      ..clear()
+      ..addAll(fresh.unreadable);
   }
 }
 

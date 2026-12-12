@@ -14,6 +14,7 @@ import '../core/shield_vault.dart';
 import '../core/swipe_actions.dart';
 import '../core/tokens.dart';
 import '../core/widgets.dart';
+import '../plugins/host.dart' show pluginStoreProvider;
 import '../plugins/plugin_ui.dart' show PluginListSection, installPluginBytes;
 import 'pack_files.dart';
 import 'skill_pack.dart';
@@ -61,6 +62,21 @@ class CustomHint extends StatelessWidget {
 
 /// 列表里的一行：左边小方块，中间标题和说明，右边一个小记号。和设置里的行一个样子。
 const _skillIconTile = 36.0;
+
+/// 启动时读不了的技能和插件（文件都还在）：名字 → 原因。
+Map<String, String> _unreadable(WidgetRef ref) {
+  final out = <String, String>{
+    for (final e in ref.read(skillStoreProvider).unreadable.entries) '技能 ${e.key}': e.value,
+  };
+  try {
+    for (final e in ref.read(pluginStoreProvider).unreadable.entries) {
+      out['插件 ${e.key}'] = e.value;
+    }
+  } on UnimplementedError {
+    // 测试里没有插件仓库
+  }
+  return out;
+}
 
 class _Row extends StatelessWidget {
   const _Row({required this.lead, required this.title, this.sub, this.trailing, this.onTap, this.enabled = true});
@@ -408,6 +424,14 @@ class _SkillSheetState extends ConsumerState<_SkillSheet> {
             for (final p in plugins) item(p),
           ]),
         const PluginListSection(),
+        if (_unreadable(ref) case final broken when broken.isNotEmpty) ...[
+          section('unreadable', '读不了的', broken.length),
+          _group(context, [
+            for (final MapEntry(key: name, value: why) in broken.entries)
+              _Row(lead: lead(Icons.error_outline_rounded), title: name, sub: '文件还在，没有删。原因：$why'),
+          ]),
+          _foot(context, '多半是这个版本对格式检查更严了。可以把原文件发给作者，或者重新导入一份。'),
+        ],
         _foot(
           context,
           '插件在输入框的 ＋ 里，任何对话都能一键用。可以导入 zip、JSON 或 SKILL.md，zip 里有几个 JSON 就导入几个，也可以在微信里点文件，选「用其他应用打开」再选 Deeply（分身微信里的文件读不到时，可以复制技能文字，点「导入 › 粘贴文字」）。往左或往右滑一下，可以开启、关闭或删除，删完能撤销。',

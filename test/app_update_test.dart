@@ -88,21 +88,104 @@ void main() {
     });
   });
 
-  test('推迟只对同一版本生效，24 小时后失效，必更始终提示', () async {
+  test('「本版本不再提示」只对这一版生效，更新的版本照常提示，必更始终提示', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final now = DateTime(2026, 12, 3, 10);
     final optional = parseUpdate(_manifest(), _manifestUrl, 34)!;
     final newer = parseUpdate(_manifest(versionCode: 36), _manifestUrl, 34)!;
     final forced = parseUpdate(_manifest(minVersionCode: 35), _manifestUrl, 34)!;
 
-    await snoozeUpdate(prefs, forced, now: now);
-    expect(prefs.containsKey('updateSnooze'), isFalse);
-    await snoozeUpdate(prefs, optional, now: now);
-    expect(isUpdateSnoozed(prefs, optional, now: now.add(const Duration(hours: 23))), isTrue);
-    expect(isUpdateSnoozed(prefs, optional, now: now.add(const Duration(hours: 24))), isFalse);
-    expect(isUpdateSnoozed(prefs, newer, now: now), isFalse);
-    expect(isUpdateSnoozed(prefs, forced, now: now), isFalse);
+    await skipUpdate(prefs, forced);
+    expect(prefs.containsKey('updateSkipVersion'), isFalse);
+    expect(isUpdateSkipped(prefs, optional), isFalse);
+    await skipUpdate(prefs, optional);
+    expect(isUpdateSkipped(prefs, optional), isTrue);
+    expect(isUpdateSkipped(prefs, newer), isFalse);
+    expect(isUpdateSkipped(prefs, forced), isFalse);
+  });
+
+  testWidgets('不勾小对勾点「以后再说」不记；勾上再点就跳过这一版', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final update = parseUpdate(_manifest(), _manifestUrl, 34)!;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [prefsProvider.overrideWithValue(prefs)],
+        child: MaterialApp(
+          theme: buildTheme(Tok.light, 16),
+          home: Builder(
+            builder: (context) => TextButton(onPressed: () => showUpdateSheet(context, update), child: const Text('打开')),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('以后再说'));
+    await tester.pumpAndSettle();
+    expect(isUpdateSkipped(prefs, update), isFalse);
+
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('本版本不再提示'));
+    await tester.pump();
+    await tester.tap(find.text('以后再说'));
+    await tester.pumpAndSettle();
+    expect(isUpdateSkipped(prefs, update), isTrue);
+  });
+
+  testWidgets('立即更新交给系统下载：显示进度、可收起；下好且校验过就拉起安装', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final update = parseUpdate(_manifest(), _manifestUrl, 34)!;
+    final calls = <String>[];
+    var status = <String, Object?>{'state': 'running', 'versionCode': update.versionCode, 'downloaded': 50 << 20, 'total': 100 << 20};
+    messenger.setMockMethodCallHandler(_platform, (call) async {
+      calls.add(call.method);
+      return switch (call.method) {
+        'canInstallApk' => true,
+        'updateDownloadStatus' => status,
+        'updateDownloadStart' => status,
+        'updateDownloadInstall' => true,
+        _ => null,
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_platform, null));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [prefsProvider.overrideWithValue(prefs)],
+        child: MaterialApp(
+          theme: buildTheme(Tok.light, 16),
+          home: Builder(
+            builder: (context) => TextButton(onPressed: () => showUpdateSheet(context, update), child: const Text('打开')),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    // 打开时先查状态：这一版已经在后台下了，直接接上进度
+    expect(find.text('下载中 50% · 50.0 / 100.0 MB'), findsOneWidget);
+    expect(find.text('在后台下载，好了通知我'), findsOneWidget);
+    expect(calls, isNot(contains('updateDownloadStart')));
+
+    status = {'state': 'verified', 'versionCode': update.versionCode};
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pump();
+    expect(calls, contains('updateDownloadInstall'));
+    expect(find.text('下载好了 · 安装'), findsOneWidget);
+    Navigator.of(tester.element(find.text('下载好了 · 安装'))).pop();
+    await tester.pumpAndSettle();
+  });
+
+  test('后台下载状态：暂停说原因，校验中单独说', () {
+    expect(
+      backgroundProgressText(BackgroundDownload.fromMap({'state': 'paused', 'reason': '等网络连上'})),
+      '暂停了：等网络连上',
+    );
+    expect(backgroundProgressText(BackgroundDownload.fromMap({'state': 'verifying'})), '下载完了，正在核对安装包…');
+    expect(BackgroundDownload.fromMap({'state': 'running', 'downloaded': 1, 'total': 0}).progress, isNull);
   });
 
   group('checkUpdate', () {
@@ -403,8 +486,9 @@ void main() {
         expect(find.text('立即更新'), findsOneWidget);
         Navigator.of(tester.element(find.text('立即更新'))).pop();
       } else {
+        // 「以后再说」不记任何东西：下次冷启动还会弹
         await tester.tap(find.text('以后再说'));
-        expect(isUpdateSnoozed(prefs, update), isTrue);
+        expect(prefs.getKeys().where((k) => k.startsWith('update')), isEmpty);
       }
       await tester.pumpAndSettle();
       expect(find.text('立即更新'), findsNothing);

@@ -97,6 +97,47 @@ class MainActivity : FlutterActivity() {
                     } catch (_: Exception) {
                         result.error("install_settings_failed", null, null)
                     }
+                } else if (call.method == "updateDownloadStart") {
+                    val urls = call.argument<List<String>>("urls").orEmpty()
+                    val sha = call.argument<String>("sha256")
+                    val code = call.argument<Int>("versionCode")
+                    val name = call.argument<String>("versionName") ?: ""
+                    if (urls.isEmpty() || sha == null || code == null) {
+                        result.error("bad_args", "缺少下载地址、校验码或版本号", null)
+                    } else {
+                        askNotificationPermission()
+                        worker.execute {
+                            val out: Map<String, Any?> = try {
+                                UpdateDownloads.start(this@MainActivity, urls, sha, code, name)
+                            } catch (e: Exception) {
+                                // 有的系统把「下载管理」停用了：如实报，Dart 侧改走 App 内下载
+                                mapOf("state" to "unavailable", "reason" to "系统下载服务用不了（${e.javaClass.simpleName}${e.message?.let { "：$it" } ?: ""}）")
+                            }
+                            runOnUiThread { result.success(out) }
+                        }
+                    }
+                } else if (call.method == "updateDownloadStatus") {
+                    worker.execute {
+                        val out: Map<String, Any?> = try {
+                            UpdateDownloads.status(this@MainActivity)
+                        } catch (e: Exception) {
+                            mapOf("state" to "unavailable", "reason" to "读不到下载状态（${e.javaClass.simpleName}）")
+                        }
+                        runOnUiThread { result.success(out) }
+                    }
+                } else if (call.method == "updateDownloadCancel") {
+                    try {
+                        UpdateDownloads.cancel(this@MainActivity)
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("cancel_failed", "取消下载没成功：${e.javaClass.simpleName}${e.message?.let { "：$it" } ?: ""}", null)
+                    }
+                } else if (call.method == "updateDownloadInstall") {
+                    try {
+                        result.success(UpdateDownloads.install(this@MainActivity))
+                    } catch (e: Exception) {
+                        result.error("install_failed", "拉起安装没成功：${e.javaClass.simpleName}${e.message?.let { "：$it" } ?: ""}", null)
+                    }
                 } else if (call.method == "installApk") {
                     installApk(call.argument<String>("path"), result)
                 } else if (call.method == "shareKnowledge") {
@@ -422,8 +463,21 @@ class MainActivity : FlutterActivity() {
     }
 
     @Suppress("DEPRECATION")
+    private fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), NOTIFY_REQUEST)
+        }
+    }
+
     private fun receive(intent: Intent) {
         val action = intent.action
+        if (action == UpdateDownloads.ACTION_INSTALL) {
+            // 用户点了「下载好了，点一下安装」的通知：此时 App 在前台，可以直接拉起安装
+            runCatching { UpdateDownloads.install(this) }
+            return
+        }
         if (action != Intent.ACTION_VIEW && action != Intent.ACTION_SEND) return
         worker.execute {
             val item = try {
@@ -553,6 +607,7 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val PICK_REQUEST = 4242
         const val SAVE_REQUEST = 4243
+        const val NOTIFY_REQUEST = 4244
         const val PICK_LIMIT = 30L * 1024 * 1024
         val ICONS = listOf("a", "b", "c", "d", "e", "f", "g")
         const val TAG = "Deeply"

@@ -91,9 +91,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (!mounted) return;
     switch (result) {
       case UpdateAvailable(:final info):
-        if (!isUpdateSnoozed(ref.read(prefsProvider), info)) {
-          await showUpdateSheet(context, info);
-        }
+        // 有新版就弹，冷启动（从后台划掉再进）每次都会弹；只有勾了「本版本不再提示」的那一版不弹
+        if (!isUpdateSkipped(ref.read(prefsProvider), info)) await showUpdateSheet(context, info);
         return;
       case UpToDate():
         break;

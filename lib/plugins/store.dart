@@ -119,10 +119,13 @@ class InstalledPlugin {
 
 /// 插件装在 `<root>/plugins/<id>/`，数据放在 `<root>/plugin_data/<id>/`（升级、删除后撤销都不丢）。
 class PluginStore {
-  PluginStore(this.root, this.plugins);
+  PluginStore(this.root, this.plugins, {Map<String, String>? unreadable}) : unreadable = unreadable ?? {};
 
   final String root;
   final Map<String, InstalledPlugin> plugins;
+
+  /// 启动时读不了的插件目录：目录名 → 原因。目录和数据原样留着，列表里照实显示。
+  final Map<String, String> unreadable;
 
   Directory get _pluginsDir => Directory('$root/plugins');
   Directory _dataDir(String id) => Directory('$root/plugin_data/$id');
@@ -131,6 +134,7 @@ class PluginStore {
 
   static Future<PluginStore> open(String root) async {
     final found = <String, InstalledPlugin>{};
+    final unreadable = <String, String>{};
     final dir = Directory('$root/plugins');
     if (await dir.exists()) {
       final trash = Directory('$root/plugins/.trash');
@@ -148,10 +152,12 @@ class PluginStore {
             enabled: state['enabled'] != false,
             granted: [for (final p in (state['granted'] as List?) ?? const []) '$p'],
           );
-        } catch (_) {}
+        } catch (e) {
+          unreadable[name] = '$e';
+        }
       }
     }
-    return PluginStore(root, found);
+    return PluginStore(root, found, unreadable: unreadable);
   }
 
   /// 装（或升级）。[granted] 是用户在确认页同意的权限。

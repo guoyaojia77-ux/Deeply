@@ -135,6 +135,22 @@ void main() {
     summary = ChatUsageSummary(chat);
     expect(summary.latest.estimatedCost, isNull);
     expect(summary.total.estimatedCost, isNull);
+    // 缓存没报：命中率写未检测到；价钱算不出就改写字数
+    expect(summary.cacheHitText, '--（未检测到）');
+    expect(summary.consumedText(showCost: true), startsWith('约 '));
+  });
+
+  test('中转站完全没报用量：用量行照样出现，命中和本轮消耗都写未检测到', () {
+    final chat = Chat(id: 'relay', messages: [
+      Msg(id: 'u', role: 'user', content: '你好'),
+      Msg(id: 'a', role: 'assistant', content: '你好呀'),
+    ]);
+    final summary = ChatUsageSummary(chat);
+    expect(summary.hasReply, isTrue);
+    expect(summary.cacheHitText, '--（未检测到）');
+    expect(summary.consumedText(showCost: true), '--（未检测到）');
+    expect(usageWords(null), '--（未检测到）');
+    expect(ChatUsageSummary(Chat(id: 'empty')).hasReply, isFalse);
   });
 
   test('草稿里的多卡操作、错围栏、尾逗号和口头确认可离线判定', () {

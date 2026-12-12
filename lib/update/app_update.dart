@@ -11,8 +11,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/config.dart';
 
 const _platform = MethodChannel('deeply/incoming');
-const _snoozeKey = 'updateSnooze';
-const _snoozeDuration = Duration(hours: 24);
 const _downloadTimeout = Duration(seconds: 30);
 final _sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
 const _redirectCodes = {301, 302, 303, 307, 308};
@@ -360,29 +358,66 @@ Future<UpdateCheck> checkUpdate({
   return UpdateCheckFailed(failures);
 }
 
-bool isUpdateSnoozed(SharedPreferences prefs, UpdateInfo info, {DateTime? now}) {
-  if (info.force) return false;
-  try {
-    final stored = prefs.getString(_snoozeKey);
-    if (stored == null) return false;
-    final data = jsonDecode(stored);
-    if (data is! Map || data['versionCode'] != info.versionCode) return false;
-    final time = data['time'];
-    if (time is! int) return false;
-    final age = (now ?? DateTime.now()).difference(DateTime.fromMillisecondsSinceEpoch(time));
-    return !age.isNegative && age < _snoozeDuration;
-  } catch (_) {
-    return false;
+/// 用户勾了「本版本不再提示」再点「以后再说」时记下的版本号。更新的版本照常提示；强制更新不看它。
+const _skipKey = 'updateSkipVersion';
+
+/// 启动时要不要弹：这一版没被勾过「本版本不再提示」就弹。
+/// 没勾直接「以后再说」不记任何东西，从后台划掉 App 再打开还会弹（作者 2026-12-12 定）。
+bool isUpdateSkipped(SharedPreferences prefs, UpdateInfo info) =>
+    !info.force && prefs.getInt(_skipKey) == info.versionCode;
+
+Future<void> skipUpdate(SharedPreferences prefs, UpdateInfo info) async {
+  if (info.force) return;
+  await prefs.setInt(_skipKey, info.versionCode);
+}
+
+/// 系统下载服务里这次更新的状态（见原生 UpdateDownloads）。
+/// [state]：none / running / pending / paused / verifying / verified / failed / unavailable（系统下载服务用不了）。
+class BackgroundDownload {
+  const BackgroundDownload({required this.state, this.versionCode, this.downloaded, this.total, this.reason});
+
+  factory BackgroundDownload.fromMap(Map<Object?, Object?> m) => BackgroundDownload(
+    state: '${m['state'] ?? 'none'}',
+    versionCode: (m['versionCode'] as num?)?.toInt(),
+    downloaded: (m['downloaded'] as num?)?.toInt(),
+    total: (m['total'] as num?)?.toInt(),
+    reason: m['reason'] as String?,
+  );
+
+  final String state;
+  final int? versionCode;
+  final int? downloaded, total;
+  final String? reason;
+
+  bool get active => const {'running', 'pending', 'paused', 'verifying'}.contains(state);
+
+  /// 0~1；总大小未知时为 null。
+  double? get progress {
+    final d = downloaded, t = total;
+    if (d == null || t == null || t <= 0) return null;
+    return (d / t).clamp(0.0, 1.0).toDouble();
   }
 }
 
-Future<void> snoozeUpdate(SharedPreferences prefs, UpdateInfo info, {DateTime? now}) async {
-  if (info.force) return;
-  await prefs.setString(
-    _snoozeKey,
-    jsonEncode({'versionCode': info.versionCode, 'time': (now ?? DateTime.now()).millisecondsSinceEpoch}),
-  );
+/// 交给系统下载服务开始下（同一版本已在下或已下好不会重开）。下完原生侧核对 sha256 并发通知。
+Future<BackgroundDownload> startBackgroundDownload(UpdateInfo info) async {
+  final m = await _platform.invokeMethod<Map<Object?, Object?>>('updateDownloadStart', {
+    'urls': [for (final u in info.resolvedUrls) u.toString()],
+    'sha256': info.sha256,
+    'versionCode': info.versionCode,
+    'versionName': info.versionName,
+  });
+  return BackgroundDownload.fromMap(m ?? const {});
 }
+
+Future<BackgroundDownload> backgroundDownloadStatus() async =>
+    BackgroundDownload.fromMap(await _platform.invokeMethod<Map<Object?, Object?>>('updateDownloadStatus') ?? const {});
+
+Future<void> cancelBackgroundDownload() => _platform.invokeMethod<void>('updateDownloadCancel');
+
+/// 安装已校验通过的后台下载包；没有可装的返回 false。
+Future<bool> installBackgroundDownload() async =>
+    await _platform.invokeMethod<bool>('updateDownloadInstall') ?? false;
 
 class UpdateDownloadCancellation {
   final _cancelled = Completer<void>();

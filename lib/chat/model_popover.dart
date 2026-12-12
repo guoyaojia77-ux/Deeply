@@ -395,7 +395,7 @@ class _Popover extends ConsumerWidget {
                             }
                           },
                         ),
-                      if (usage != null && (usage.total.requests.isNotEmpty || usage.legacyCachePercent != null))
+                      if (usage != null && usage.hasReply)
                         SheetListRow(
                           title: _usageTitle(usage, showCost: !usesSite),
                           onTap: () {
@@ -423,15 +423,8 @@ class _Popover extends ConsumerWidget {
   }
 }
 
-String _usageTitle(ChatUsageSummary usage, {required bool showCost}) {
-  final hit = usage.reply.cachePercent ??
-      (usage.total.requests.isEmpty ? usage.legacyCachePercent : null);
-  final cost = showCost && usage.reply.requests.isNotEmpty ? usage.latest.estimatedCost : null;
-  return [
-    if (hit != null) '缓存命中 $hit%',
-    if (cost != null) '本轮$cost' else if (hit == null) '本轮用量',
-  ].join(' · ');
-}
+String _usageTitle(ChatUsageSummary usage, {required bool showCost}) =>
+    '缓存命中 ${usage.cacheHitText} · 本轮消耗 ${usage.consumedText(showCost: showCost)}';
 
 Future<void> _showUsage(BuildContext context, ChatUsageSummary usage, {required bool showCost}) {
   final reply = usage.reply;
@@ -449,11 +442,11 @@ Future<void> _showUsage(BuildContext context, ChatUsageSummary usage, {required 
         SheetSection(
           padding: 0,
           children: [
-            if (reply.requests.isNotEmpty) ...[
-              SheetListRow(title: '输入', value: usageWords(reply.input)),
-              SheetListRow(title: '其中命中缓存', value: usageWords(reply.cachedInput)),
-              SheetListRow(title: '输出', value: usageWords(reply.output)),
-            ],
+            SheetListRow(title: '本轮消耗', value: usage.consumedText(showCost: showCost)),
+            SheetListRow(title: '缓存命中', value: usage.cacheHitText),
+            SheetListRow(title: '输入', value: reply.requests.isEmpty ? kUsageUnknown : usageWords(reply.input)),
+            SheetListRow(title: '其中命中缓存', value: usageWords(reply.cachedInput)),
+            SheetListRow(title: '输出', value: usageWords(reply.output)),
             SheetListRow(
               title: '后台整理',
               subtitle: background.requests.isEmpty ? '本轮暂无' : counts(background),
