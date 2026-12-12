@@ -36,6 +36,22 @@ class ActionChange {
 
 const _timestamps = {'createdAt', 'updatedAt', 'updated', 'at'};
 
+/// 主题改动的值里附带「包内文件名 → 图片指纹」的那个键：写主题时按指纹从 [themeImageStage] 取图打进主题包；
+/// 读回当前主题时按包里图片算同样的指纹，所以撤销时前后能比对上。图片字节本身不进操作记录。
+const themeFilesKey = '_files';
+
+/// AI 做主题背景用的图先存一份在这里，文件名是指纹（换了原图也不影响撤销 / 重做）。
+Directory themeImageStage(Ref ref) => Directory('${ref.read(characterFileProvider).dir.path}/images/theme');
+
+/// 图片指纹：字节数 + FNV-1a 32 位。只用来认出「是不是同一张图」，不做安全用途。
+String themeImageKey(List<int> bytes) {
+  var h = 0x811c9dc5;
+  for (final b in bytes) {
+    h = ((h ^ b) * 0x01000193) & 0xffffffff;
+  }
+  return '${bytes.length}-${h.toRadixString(16).padLeft(8, '0')}';
+}
+
 bool sameActionValue(Object? a, Object? b) {
   if (a is Map && b is Map) {
     return {...a.keys, ...b.keys}.every(
@@ -269,9 +285,19 @@ class ActionChanges {
         if (value == null) {
           await store.remove(id);
         } else {
-          final bytes = utf8.encode(jsonEncode(value));
-          final zip = ZipEncoder().encode(Archive()..addFile(ArchiveFile('theme.json', bytes.length, bytes)));
-          await store.importZip(Uint8List.fromList(zip));
+          // themeFilesKey：包内文件名 → 图片指纹，按指纹取暂存的图一起打进主题包，不写进 theme.json。
+          final manifest = Map<String, dynamic>.of(value as Json);
+          final files = (manifest.remove(themeFilesKey) as Map?)?.cast<String, String>() ?? const {};
+          final archive = Archive();
+          final bytes = utf8.encode(jsonEncode(manifest));
+          archive.addFile(ArchiveFile('theme.json', bytes.length, bytes));
+          for (final MapEntry(key: name, value: key) in files.entries) {
+            final image = File('${themeImageStage(ref).path}/$key.${name.split('.').last}');
+            if (!image.existsSync()) throw FormatException('做背景的图片已经不在了：${image.path}');
+            final data = image.readAsBytesSync();
+            archive.addFile(ArchiveFile(name, data.length, data));
+          }
+          await store.importZip(Uint8List.fromList(ZipEncoder().encode(archive)));
         }
         ref.read(themesProvider.notifier).refresh();
       case 'runtimePlugin':
@@ -296,7 +322,15 @@ class ActionChanges {
   Json? _themeManifest(String id) {
     final store = ref.read(themeStoreProvider);
     if (!store.packs.containsKey(id)) return null;
-    return jsonDecode(File('${store.dir.path}/$id/theme.json').readAsStringSync()) as Json;
+    final manifest = jsonDecode(File('${store.dir.path}/$id/theme.json').readAsStringSync()) as Json;
+    final files = <String, String>{};
+    for (final mode in ['light', 'dark']) {
+      if (manifest[mode] case {'background': final String name}) {
+        final image = File('${store.dir.path}/$id/$name');
+        if (image.existsSync()) files[name] = themeImageKey(image.readAsBytesSync());
+      }
+    }
+    return {...manifest, if (files.isNotEmpty) themeFilesKey: files};
   }
 
   Json? _readRuntimePlugin(String id) {

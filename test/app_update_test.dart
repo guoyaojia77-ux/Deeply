@@ -44,6 +44,11 @@ http.Response _manifestResponse({int versionCode = 35}) =>
     http.Response.bytes(utf8.encode(jsonEncode(_manifest(versionCode: versionCode))), 200);
 
 void main() {
+  test('下载进度文字：知道大小时带已下载 / 总共', () {
+    expect(downloadProgressText(.5, 100 * 1024 * 1024), '下载中 50% · 50.0 / 100.0 MB');
+    expect(downloadProgressText(.374, null), '下载中 37%');
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 

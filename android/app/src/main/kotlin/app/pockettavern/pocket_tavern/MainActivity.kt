@@ -42,7 +42,13 @@ class MainActivity : FlutterActivity() {
                     result.success(pending.toList())
                     pending.clear()
                 } else if (call.method == "pick") {
-                    pick(result)
+                    // 备份包可能很大（带图片），恢复时不限大小；其他导入仍按 30 MB 拦
+                    pick(result, limit = if (call.argument<Boolean>("noLimit") == true) Long.MAX_VALUE else PICK_LIMIT)
+                } else if (call.method == "saveFile") {
+                    val path = call.argument<String>("path")
+                    val name = call.argument<String>("name")
+                    if (path == null || name == null) result.error("bad_args", "缺少 path 或 name", null)
+                    else saveFile(result, File(path), name, call.argument<String>("mime") ?: "application/octet-stream")
                 } else if (call.method == "pickMany") {
                     pick(result, multiple = true)
                 } else if (call.method == "getAppIcon") {
@@ -159,6 +165,9 @@ class MainActivity : FlutterActivity() {
 
     private var pickResult: MethodChannel.Result? = null
     private var pickMultiple = false
+    private var pickLimit = PICK_LIMIT
+    private var saveResult: MethodChannel.Result? = null
+    private var saveSource: File? = null
 
     private fun updateApk(path: String?): File {
         val root = File(cacheDir, "update").canonicalFile
@@ -239,13 +248,65 @@ class MainActivity : FlutterActivity() {
     }
 
     /// 自己开系统文件选择器再自己读：分身微信等别的空间里的文件，第三方选择插件读不到会悄悄失败。
-    private fun pick(result: MethodChannel.Result, multiple: Boolean = false) {
+    /// 让用户在系统「保存到」里选位置，再把 [source] 按流拷过去：文件不经过 Dart 内存，多大都行。
+    /// 结果：用户取消 → null；写完 → {"saved": true}；失败 → {"error": 原因}。
+    private fun saveFile(result: MethodChannel.Result, source: File, name: String, mime: String) {
+        if (saveResult != null) {
+            result.success(mapOf("error" to "上一次保存还没结束"))
+            return
+        }
+        if (!source.isFile) {
+            result.success(mapOf("error" to "要保存的文件不存在：${source.path}"))
+            return
+        }
+        saveResult = result
+        saveSource = source
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mime
+            putExtra(Intent.EXTRA_TITLE, name)
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, SAVE_REQUEST)
+        } catch (e: Exception) {
+            saveResult = null
+            saveSource = null
+            result.success(mapOf("error" to "打不开系统的保存页（${e.javaClass.simpleName}）"))
+        }
+    }
+
+    private fun finishSave(resultCode: Int, data: Intent?) {
+        val result = saveResult ?: return
+        val source = saveSource
+        saveResult = null
+        saveSource = null
+        val target = data?.data
+        if (resultCode != RESULT_OK || target == null || source == null) {
+            result.success(null)
+            return
+        }
+        worker.execute {
+            val outcome: Map<String, Any> = try {
+                val output = contentResolver.openOutputStream(target, "w") ?: throw IOException("系统没给可写的位置")
+                output.use { out -> source.inputStream().use { it.copyTo(out) } }
+                mapOf("saved" to true)
+            } catch (e: Exception) {
+                Log.w(TAG, "save failed: $target", e)
+                mapOf("error" to "写入失败（${e.javaClass.simpleName}${e.message?.let { "：$it" } ?: ""}）")
+            }
+            runOnUiThread { result.success(outcome) }
+        }
+    }
+
+    private fun pick(result: MethodChannel.Result, multiple: Boolean = false, limit: Long = PICK_LIMIT) {
         if (pickResult != null) {
             result.success(null)
             return
         }
         pickResult = result
         pickMultiple = multiple
+        pickLimit = limit
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
@@ -268,9 +329,14 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SAVE_REQUEST) {
+            finishSave(resultCode, data)
+            return
+        }
         if (requestCode != PICK_REQUEST) return
         val result = pickResult ?: return
         val multiple = pickMultiple
+        val limit = pickLimit
         pickResult = null
         if (resultCode != RESULT_OK || data == null) {
             result.success(null)
@@ -286,7 +352,7 @@ class MainActivity : FlutterActivity() {
             worker.execute {
                 val items = uris.map { uri ->
                     if (uri == null) mapOf("error" to "读不了这个文件", "name" to "文件")
-                    else copyPicked(uri, data.type, includeName = true)
+                    else copyPicked(uri, data.type, includeName = true, limit = limit)
                 }
                 runOnUiThread {
                     if (isDestroyed) items.forEach(::discard) else result.success(items)
@@ -300,16 +366,16 @@ class MainActivity : FlutterActivity() {
             return
         }
         worker.execute {
-            val item = copyPicked(uri, data.type)
+            val item = copyPicked(uri, data.type, limit = limit)
             runOnUiThread { result.success(item) }
         }
     }
 
-    private fun copyPicked(uri: Uri, mime: String?, includeName: Boolean = false): Map<String, String> {
+    private fun copyPicked(uri: Uri, mime: String?, includeName: Boolean = false, limit: Long = PICK_LIMIT): Map<String, String> {
         val error = try {
-            return copyIncoming(uri, mime, picked = true)
+            return copyIncoming(uri, mime, picked = true, limit = limit)
         } catch (_: TooLarge) {
-            "文件太大了（超过 30 MB）"
+            "文件太大了（超过 ${limit / 1024 / 1024} MB）"
         } catch (e: Exception) {
             Log.w(TAG, "pick failed: $uri", e)
             // 分身空间（如分身微信）里的文件，部分系统选择器只给一个空地址，谁也读不到
@@ -385,7 +451,7 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun copyIncoming(uri: Uri, mime: String?, picked: Boolean = false): Map<String, String> {
+    private fun copyIncoming(uri: Uri, mime: String?, picked: Boolean = false, limit: Long = PICK_LIMIT): Map<String, String> {
         // 用户在系统选择器里亲手选的文件：有些系统（如分身空间）直接给 file:// 路径，且不在本机主存储下
         val source = if (uri.scheme == "file") (if (picked) pickedFileUri(uri) else sharedFileUri(uri)) else uri
         val segment = source.lastPathSegment?.let(::safeName)
@@ -405,12 +471,12 @@ class MainActivity : FlutterActivity() {
             input.use {
                 file.outputStream().use { output ->
                     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    var total = 0
+                    var total = 0L
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
                         total += count
-                        if (total > 30 * 1024 * 1024) throw TooLarge()
+                        if (total > limit) throw TooLarge()
                         output.write(buffer, 0, count)
                     }
                 }
@@ -486,6 +552,8 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val PICK_REQUEST = 4242
+        const val SAVE_REQUEST = 4243
+        const val PICK_LIMIT = 30L * 1024 * 1024
         val ICONS = listOf("a", "b", "c", "d", "e", "f", "g")
         const val TAG = "Deeply"
     }

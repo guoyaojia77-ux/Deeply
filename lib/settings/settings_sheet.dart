@@ -1,4 +1,5 @@
-import 'package:file_picker/file_picker.dart';
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -406,26 +407,70 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
     ]),
   ];
 
+  /// 导出：先在缓存里打好包，再交给系统「保存到」按流拷过去。
+  /// 三种结果都说清楚：保存成功、用户取消（不提示）、失败（带原因原文）。
   Future<void> _export() async {
+    final d = DateTime.now();
+    final name = 'Deeply-备份-${d.year}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}.zip';
+    final dir = await Directory.systemTemp.createTemp('deeply-backup-');
+    final path = '${dir.path}/$name';
     try {
-      final bytes = await ref.read(backupProvider).export();
-      final d = DateTime.now();
-      final name = 'Deeply-备份-${d.year}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}.zip';
-      final uri = await FilePicker.saveFile(fileName: name, bytes: bytes, mimeType: 'application/zip');
-      if (uri != null && mounted) showToast(context, '已导出');
-    } catch (e) {
-      if (mounted) showToast(context, '导出失败：$e');
+      try {
+        await ref.read(backupProvider).exportTo(path);
+      } catch (e) {
+        if (mounted) showToast(context, '打包备份失败：$e');
+        return;
+      }
+      if (!mounted) return;
+      final Object? result;
+      try {
+        result = await _platform.invokeMethod<Object?>('saveFile', {'path': path, 'name': name, 'mime': 'application/zip'});
+      } on PlatformException catch (e) {
+        if (mounted) showToast(context, '导出失败：${e.message ?? e.code}');
+        return;
+      } on MissingPluginException {
+        if (mounted) showToast(context, '导出失败：这台设备不支持系统保存页');
+        return;
+      }
+      if (!mounted || result == null) return; // 用户在保存页按了取消
+      final m = result as Map;
+      if (m['saved'] == true) {
+        showToast(context, '已导出（${_sizeText(File(path).lengthSync())}）');
+      } else {
+        showToast(context, '导出失败：${m['error']}');
+      }
+    } finally {
+      await dir.delete(recursive: true).catchError((_) => dir);
     }
   }
 
+  static String _sizeText(int bytes) =>
+      bytes >= 1 << 20 ? '${(bytes / (1 << 20)).toStringAsFixed(1)} MB' : '${(bytes / 1024).ceil()} KB';
+
+  /// 恢复：自家的系统选择器拷到缓存（备份不限大小），再按文件逐个读。
   Future<void> _restore() async {
-    final files = await FilePicker.pickFiles();
-    if (files.isEmpty || !mounted) return;
+    final Object? picked;
     try {
-      final (n, c) = await ref.read(backupProvider).restore(await files.first.readAsBytes());
+      picked = await _platform.invokeMethod<Object?>('pick', {'noLimit': true});
+    } on PlatformException catch (e) {
+      if (mounted) showToast(context, '打不开文件选择器：${e.message ?? e.code}');
+      return;
+    }
+    if (picked == null || !mounted) return;
+    final m = picked as Map;
+    if (m['error'] case final String error) {
+      showToast(context, error);
+      return;
+    }
+    final path = m['path'] as String;
+    try {
+      final (n, c) = await ref.read(backupProvider).restoreFile(path);
       if (mounted) showToast(context, '已恢复 $n 段对话、$c 个角色');
     } catch (e) {
-      if (mounted) showToast(context, e is FormatException ? e.message : '恢复失败');
+      if (mounted) showToast(context, e is FormatException ? e.message : '恢复失败：$e');
+    } finally {
+      final f = File(path);
+      if (f.existsSync()) await f.parent.delete(recursive: true).catchError((_) => f.parent);
     }
   }
 

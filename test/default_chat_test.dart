@@ -202,7 +202,9 @@ void main() {
     addTearDown(container.dispose);
     await container.read(nativeMemoryStoreProvider.future);
 
-    final zipBytes = await container.read(backupProvider).export();
+    final zipPath = '${dir.path}/backup.zip';
+    await container.read(backupProvider).exportTo(zipPath);
+    final zipBytes = File(zipPath).readAsBytesSync();
     final archive = ZipDecoder().decodeBytes(zipBytes);
     final settingsFile = archive.files.firstWhere((f) => f.name == 'settings.json');
     final decoded = jsonDecode(utf8.decode(settingsFile.content as List<int>)) as Map<String, dynamic>;
@@ -214,6 +216,55 @@ void main() {
     await container.read(backupProvider).restore(zipBytes);
     expect(prefs.getString('defaultChatId'), 'chat-a');
     expect(container.read(settingsProvider).defaultChatId, 'chat-a');
+  });
+
+  test('备份带上对话图片和画图记录；恢复到另一个目录时路径换成新位置', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final oldDir = await Directory.systemTemp.createTemp('deeply-backup-old-');
+    final newDir = await Directory.systemTemp.createTemp('deeply-backup-new-');
+    final tmp = await Directory.systemTemp.createTemp('deeply-backup-zip-');
+    addTearDown(() async {
+      for (final d in [oldDir, newDir, tmp]) {
+        await d.delete(recursive: true);
+      }
+    });
+
+    final photo = File('${oldDir.path}/images/1702_0.jpg')..createSync(recursive: true);
+    photo.writeAsBytesSync([1, 2, 3, 4]);
+    final gen = File('${oldDir.path}/images/gen/g1.png')..createSync(recursive: true);
+    gen.writeAsBytesSync([9, 8, 7]);
+    await prefs.setString('imageHistory', jsonEncode([{'id': 'g1', 'prompt': '海', 'path': gen.path}]));
+    await prefs.setStringList('imageRefs', [photo.path]);
+    final chat = Chat(id: 'c', title: '有图', messages: [
+      Msg(id: 'u', role: 'user', content: '看看', images: [photo.path, 'https://example.com/x.png']),
+    ]);
+
+    final memory = SqliteMemoryStore(sqlite3.openInMemory());
+    addTearDown(memory.close);
+    final from = _makeContainer(prefs: prefs, chats: [chat], dir: oldDir, memory: memory);
+    addTearDown(from.dispose);
+    await from.read(nativeMemoryStoreProvider.future);
+    final zipPath = '${tmp.path}/b.zip';
+    await from.read(backupProvider).exportTo(zipPath);
+
+    final names = ZipDecoder().decodeBytes(File(zipPath).readAsBytesSync()).files.map((f) => f.name).toSet();
+    expect(names, containsAll(['images/1702_0.jpg', 'images/gen/g1.png']));
+
+    await prefs.remove('imageHistory');
+    await prefs.remove('imageRefs');
+    final to = _makeContainer(prefs: prefs, chats: const [], dir: newDir, memory: memory);
+    addTearDown(to.dispose);
+    await to.read(nativeMemoryStoreProvider.future);
+    await to.read(backupProvider).restoreFile(zipPath);
+
+    final restored = to.read(chatsProvider).single.messages.single.images;
+    expect(restored, ['${newDir.path}/images/1702_0.jpg', 'https://example.com/x.png']);
+    expect(File(restored.first).readAsBytesSync(), [1, 2, 3, 4]);
+    final history = jsonDecode(prefs.getString('imageHistory')!) as List;
+    expect((history.single as Map)['path'], '${newDir.path}/images/gen/g1.png');
+    expect(File('${newDir.path}/images/gen/g1.png').readAsBytesSync(), [9, 8, 7]);
+    expect(prefs.getStringList('imageRefs'), ['${newDir.path}/images/1702_0.jpg']);
   });
 
   test('AI 操作卡可读写 defaultChatId（含 null）并可撤销', () async {

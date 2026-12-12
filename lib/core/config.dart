@@ -20,7 +20,7 @@ const kShopUrl = 'https://catfk.com/shop/G7YMYGWZ';
 ///
 /// 界面要显示「我是哪一版」时不引 package_info，少一个插件少一次构建风险；
 /// 发版时改这里和 pubspec 两处，settings 的「关于」会跟着变。
-const kAppVersion = '2.3.0';
+const kAppVersion = '2.3.1';
 
 /// 版本下载页：用户换手机 / 重装时来这里拿最新包，数据靠备份包搬。
 const kReleaseUrl = 'https://github.com/guoyaojia77-ux/Deeply/releases';

@@ -366,7 +366,10 @@ void main() {
     expect((await memory.episodes('legacy')).single.text, '一起看过海');
     expect((await memory.records(scopes: {'character:c'})).single.text, '一起旅行');
     expect(await memory.chatScopes('legacy'), {'library:b'});
-    final bytes = await backup.export();
+    final zipDir = await Directory.systemTemp.createTemp('deeply-memory-backup-');
+    addTearDown(() => zipDir.delete(recursive: true));
+    await backup.exportTo('${zipDir.path}/b.zip');
+    final bytes = File('${zipDir.path}/b.zip').readAsBytesSync();
     expect(ZipDecoder().decodeBytes(bytes).findFile('memory.db'), isNotNull);
     await memory.archiveLibrary('b');
     expect(await memory.libraries(), isEmpty);

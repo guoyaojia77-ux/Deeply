@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +9,7 @@ import '../data/characters.dart';
 import '../data/models.dart';
 import '../ext/skill_pack.dart';
 import '../ext/theme_pack.dart';
+import '../image/image_store.dart';
 import '../llm/key_profiles.dart';
 import '../kernel/memory_api.dart';
 import '../plugins/host.dart';
@@ -38,8 +40,33 @@ String actionState(Ref ref, Chat chat, {List<({Library library, int count})> lib
       '人设': [for (final persona in book.personas) persona.name],
       '钥匙配置': [for (final profile in ref.read(keyProfilesProvider).profiles) profile.name],
       '设置': actionSettings(ref.read(settingsProvider)),
+      if (actionImages(ref, chat) case final images when images.isNotEmpty)
+        '可用图片': [for (final e in images.entries) {'名称': e.key, '说明': e.value.note}],
     }),
   );
+}
+
+/// AI 能引用的图片（目前给主题背景用）：用户最新一条消息里发的图叫「@图1」「@图2」…，
+/// 最近 3 张站内画图叫「@画图1」…（最新的是 1）。状态里列名字给模型看，出卡时按同一张表换成本机文件。
+/// 只收本机还在的文件；网络地址、已删掉的图不列。
+Map<String, ({String path, String note})> actionImages(Ref ref, Chat chat) {
+  final out = <String, ({String path, String note})>{};
+  final user = chat.messages.lastWhere((m) => m.role == 'user', orElse: () => Msg(id: '', role: 'user'));
+  var n = 0;
+  for (final path in user.images) {
+    if (path.startsWith('http') || !File(path).existsSync()) continue;
+    n++;
+    out['@图$n'] = (path: path, note: '用户这条消息发的第 $n 张图');
+  }
+  var g = 0;
+  for (final item in ref.read(imageStudioProvider).history) {
+    if (g >= 3) break;
+    if (item.path.startsWith('http') || !File(item.path).existsSync()) continue;
+    g++;
+    final prompt = item.prompt.length > 30 ? '${item.prompt.substring(0, 30)}…' : item.prompt;
+    out['@画图$g'] = (path: item.path, note: '站内画图：$prompt');
+  }
+  return out;
 }
 
 List<String> actionFailures(Iterable<Map<String, dynamic>> actions) => [

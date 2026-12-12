@@ -182,6 +182,36 @@ void main() {
     });
   }
 
+  test('配色卡可以用用户发的图当背景：图拷进主题包，写错名字如实报可用的图', () async {
+    final f = await _fixture();
+    final dir = f.container.read(characterFileProvider).dir;
+    final photo = File('${dir.path}/images/sea.jpg')..createSync(recursive: true);
+    photo.writeAsBytesSync([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3]);
+    final theme = {
+      'name': '海边',
+      'light': {'bg': '#FFFFFF', 'label': '#111111', 'accent': '#3366AA', 'background': '@图1', 'dim': 0.3},
+      'dark': {'bg': '#101014', 'label': '#F2F2F2', 'accent': '#7799DD', 'background': '@图1', 'dim': 0.5},
+    };
+    f.source.reply = card('theme', {'op': 'create', 'theme': theme});
+    await f.gen.send('用这张图做个主题', images: [photo.path]);
+    expect(f.action['status'], 'applied', reason: '${f.action['error']}');
+    expect(f.source.requests.single.map((m) => m.content).join(), contains('@图1'));
+    final pack = f.container.read(themesProvider).values.single;
+    expect(File(pack.light.background!).readAsBytesSync(), photo.readAsBytesSync());
+    expect(pack.dark.background, endsWith('background_dark.jpg'));
+    expect(f.container.read(settingsProvider).themeId, pack.id);
+    await f.undoLast();
+    expect(f.container.read(themesProvider), isEmpty);
+
+    f.source.reply = card('theme', {
+      'op': 'create',
+      'theme': {...theme, 'light': {...theme['light']! as Map, 'background': '@图2'}},
+    });
+    await f.gen.send('再做一个', images: [photo.path]);
+    expect(f.action['status'], 'failed');
+    expect(f.action['error'], allOf(contains('@图2'), contains('@图1')));
+  });
+
   test('坏卡确认失败照常请求，附上原因并接受模型重出卡', () async {
     final f = await _fixture();
     f.source.reply = '${fence}json\n{"name":"坏卡","actions":[{"name":"整理","prompt":"被截在字符串里面';

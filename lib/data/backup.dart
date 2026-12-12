@@ -2,10 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/settings.dart';
+import '../image/image_store.dart';
 import '../ext/skill_pack.dart';
 import '../ext/theme_pack.dart';
 import '../llm/key_detect.dart';
@@ -22,8 +23,12 @@ import 'characters.dart';
 import 'chat_store.dart';
 import 'models.dart';
 
-/// 备份：对话、角色、人设、头像、导入的宠物、外观设置打成一个 zip。
+/// 备份：对话（连同发过的图片）、角色、人设、头像、站内画图、导入的宠物、外观设置打成一个 zip。
 /// 钥匙不进备份（换手机要重新粘贴），免得备份文件被别人拿到就能花你的钱。
+///
+/// 打包和恢复都直接走文件：图片可能很多，整份备份不在内存里攒成一块字节。
+/// 应用私有目录 images/ 下的文件（对话图片、画图结果、参考图）按相对路径进包，
+/// 消息和画图记录里指向它们的绝对路径换成 [_imageMark] 开头的相对写法，恢复到哪台手机都能找回。
 class Backup {
   Backup(this.ref);
   final Ref ref;
@@ -54,11 +59,59 @@ class Backup {
     'defaultChatId',
   ];
 
-  Future<Uint8List> export() async {
-    final a = Archive();
+  static const _imageMark = 'backup:images/';
+
+  /// 应用私有目录下放图片的文件夹（对话图片、画图结果、参考图都在这下面）。
+  Directory get _imagesDir => Directory('${ref.read(characterFileProvider).dir.path}/images');
+
+  /// 绝对路径在 images/ 下就换成相对写法；不在（比如外部地址）原样留着。
+  String _portable(String path) {
+    final root = _imagesDir.path.replaceAll('\\', '/');
+    final p = path.replaceAll('\\', '/');
+    return p.startsWith('$root/') ? '$_imageMark${p.substring(root.length + 1)}' : path;
+  }
+
+  /// [_portable] 的反向：相对写法换回这台手机上的绝对路径。
+  String _local(String path) =>
+      path.startsWith(_imageMark) ? '${_imagesDir.path}/${path.substring(_imageMark.length)}' : path;
+
+  Map<String, dynamic> _chatJson(Chat chat, String Function(String) map) {
+    final j = chatBackupJson(chat);
+    for (final m in (j['messages'] as List? ?? const []).whereType<Map>()) {
+      if (m['images'] case final List images) m['images'] = [for (final i in images) i is String ? map(i) : i];
+    }
+    return j;
+  }
+
+  /// 画图记录（imageHistory）和参考图（imageRefs）里也存着图片路径。
+  String? _mapHistory(String? raw, String Function(String) map) {
+    if (raw == null || raw.isEmpty) return raw;
+    final list = jsonDecode(raw);
+    if (list is! List) return raw;
+    return jsonEncode([
+      for (final e in list)
+        if (e is Map) {...e, if (e['path'] is String) 'path': map(e['path'] as String)} else e,
+    ]);
+  }
+
+  /// 把备份写到 [path]。边打包边写盘；中途出错会删掉写了一半的文件再把原错误抛出去。
+  Future<void> exportTo(String path) async {
+    final zip = ZipFileEncoder()..create(path);
+    try {
+      await _write(zip);
+      await zip.close();
+    } catch (_) {
+      await zip.close().catchError((_) {});
+      final f = File(path);
+      if (f.existsSync()) f.deleteSync();
+      rethrow;
+    }
+  }
+
+  Future<void> _write(ZipFileEncoder zip) async {
     void addText(String name, String text) {
       final b = utf8.encode(text);
-      a.addFile(ArchiveFile(name, b.length, b));
+      zip.addArchiveFile(ArchiveFile(name, b.length, b));
     }
 
     final chats = ref.read(chatsProvider);
@@ -71,7 +124,7 @@ class Backup {
             {'name': redactKeys(profile.name), 'baseUrl': profile.baseUrl, 'siteUrl': profile.siteUrl},
       ]),
     );
-    addText('chats.json', jsonEncode(chats.map(chatBackupJson).toList()));
+    addText('chats.json', jsonEncode([for (final c in chats) _chatJson(c, _portable)]));
     final memory = await _memoryStore();
     if (memory == null && ref.read(kernelProvider).isEnabled('builtin.memory.store')) {
       throw const FormatException('记忆存储暂不可用');
@@ -80,7 +133,7 @@ class Backup {
       // memory.db 这一个包就是整个记忆库：档案分支树、记忆卡、章节、游标，
       // 以及图片记忆的附件字节（attachments 表）。导出 / 恢复都走这一条，不另开文件。
       final bytes = await memory.export();
-      a.addFile(ArchiveFile('memory.db', bytes.length, bytes));
+      zip.addArchiveFile(ArchiveFile('memory.db', bytes.length, bytes));
     }
     addText(
       'characters.json',
@@ -95,10 +148,7 @@ class Backup {
       final p = c.avatar;
       if (p == null) continue;
       final f = File(p);
-      if (f.existsSync()) {
-        final b = f.readAsBytesSync();
-        a.addFile(ArchiveFile('avatars/${_base(p)}', b.length, b));
-      }
+      if (f.existsSync()) await zip.addFile(f, 'avatars/${_base(p)}');
     }
     final wallpaper = ref.read(settingsProvider).appearance.wallpaper;
     // 导入的宠物、主题、技能：按文件夹原样放进去（回收站不放）
@@ -107,14 +157,14 @@ class Backup {
       ('themes', ref.read(themeStoreProvider).dir),
       ('wallpapers', ref.read(themeStoreProvider).wallpapers),
       ('skills', ref.read(skillStoreProvider).dir),
+      ('images', _imagesDir),
     ]) {
       if (!dir.existsSync()) continue;
       for (final f in dir.listSync(recursive: true).whereType<File>()) {
         final rel = f.path.substring(dir.path.length + 1).replaceAll('\\', '/');
         if (rel.split('/').any((part) => part.startsWith('.'))) continue;
         if (name == 'wallpapers' && rel != wallpaper) continue;
-        final b = f.readAsBytesSync();
-        a.addFile(ArchiveFile('$name/$rel', b.length, b));
+        await zip.addFile(f, '$name/$rel');
       }
     }
     final prefs = ref.read(prefsProvider);
@@ -123,20 +173,45 @@ class Backup {
       jsonEncode({
         for (final k in _settingKeys)
           if (prefs.get(k) != null) k: prefs.get(k),
+        if (_mapHistory(prefs.getString(_imageHistoryKey), _portable) case final String h) _imageHistoryKey: h,
+        if (prefs.getStringList(_imageRefsKey) case final List<String> refs) _imageRefsKey: [for (final r in refs) _portable(r)],
       }),
     );
     addText('backup.json', jsonEncode({'app': 'pocket-tavern', 'version': 2, 'at': DateTime.now().toIso8601String()}));
-    return Uint8List.fromList(ZipEncoder().encode(a));
   }
 
-  /// 从备份恢复，会替换现在的对话和角色。返回 (对话数, 角色数)。
+  static const _imageHistoryKey = 'imageHistory';
+  static const _imageRefsKey = 'imageRefs';
+
+  /// 从备份文件恢复：按需逐个读包里的文件，不把整份备份读进内存。
+  Future<(int, int)> restoreFile(String path) async {
+    final input = InputFileStream(path);
+    try {
+      final Archive a;
+      try {
+        a = ZipDecoder().decodeStream(input);
+      } catch (_) {
+        throw const FormatException('这不是 Deeply 的备份文件');
+      }
+      return await _restore(a);
+    } finally {
+      await input.close();
+    }
+  }
+
+  /// 从内存里的备份字节恢复（小包、测试用；界面走 [restoreFile]）。
   Future<(int, int)> restore(Uint8List bytes) async {
-    Archive a;
+    final Archive a;
     try {
       a = ZipDecoder().decodeBytes(bytes);
     } catch (_) {
       throw const FormatException('这不是 Deeply 的备份文件');
     }
+    return _restore(a);
+  }
+
+  /// 恢复，会替换现在的对话和角色。返回 (对话数, 角色数)。
+  Future<(int, int)> _restore(Archive a) async {
     ArchiveFile? file(String n) => a.files.where((f) => f.isFile && f.name == n).firstOrNull;
     final meta = file('backup.json');
     if (meta == null || file('chats.json') == null) throw const FormatException('这不是 Deeply 的备份文件');
@@ -144,7 +219,7 @@ class Backup {
     final profiles = publicKeys == null ? const [] : jsonDecode(utf8.decode(publicKeys.content as List<int>));
     final memoryFile = file('memory.db');
     final chats = (jsonDecode(utf8.decode(file('chats.json')!.content as List<int>)) as List)
-        .map((j) => Chat.fromJson((j as Map).cast<String, dynamic>()))
+        .map((j) => Chat.fromJson(_unmapChat((j as Map).cast<String, dynamic>())))
         .toList();
     final legacy = <String, String>{
       for (final name in legacyPrefs.values)
@@ -176,10 +251,12 @@ class Backup {
       ('themes', ref.read(themeStoreProvider).dir, 2),
       ('wallpapers', ref.read(themeStoreProvider).wallpapers, 1),
       ('skills', ref.read(skillStoreProvider).dir, 1),
+      ('images', _imagesDir, 0),
     ]) {
       for (final f in a.files.where((f) => f.isFile && f.name.startsWith('$name/'))) {
         final parts = f.name.substring(name.length + 1).split('/');
-        if (parts.length != depth || !parts.every((part) => safe.hasMatch(part) && !part.startsWith('.'))) continue;
+        // depth 0 = 层数不限（images/ 下有 gen/、refs/ 等子目录）
+        if ((depth != 0 && parts.length != depth) || !parts.every((part) => safe.hasMatch(part) && !part.startsWith('.'))) continue;
         final out = File('${dir.path}/${parts.join('/')}');
         await out.parent.create(recursive: true);
         await out.writeAsBytes(f.content as List<int>);
@@ -254,6 +331,11 @@ class Backup {
       final prefs = ref.read(prefsProvider);
       final m = jsonDecode(utf8.decode(sj.content as List<int>)) as Map<String, dynamic>;
       if (!m.containsKey('appearance')) await prefs.remove('appearance');
+      if (_mapHistory(m[_imageHistoryKey] as String?, _local) case final String h) await prefs.setString(_imageHistoryKey, h);
+      if (m[_imageRefsKey] case final List refs) {
+        await prefs.setStringList(_imageRefsKey, [for (final r in refs.whereType<String>()) _local(r)]);
+      }
+      if (m.containsKey(_imageHistoryKey) || m.containsKey(_imageRefsKey)) ref.invalidate(imageStudioProvider);
       for (final e in m.entries) {
         if (!_settingKeys.contains(e.key)) continue;
         final v = e.value;
@@ -274,6 +356,13 @@ class Backup {
     if (active != null || !kernel.isEnabled('builtin.memory.store')) return active;
     await ref.read(nativeMemoryStoreProvider.future);
     return kernel.caps.get<MemoryStore>(MemCap.store);
+  }
+
+  Map<String, dynamic> _unmapChat(Map<String, dynamic> j) {
+    for (final m in (j['messages'] as List? ?? const []).whereType<Map>()) {
+      if (m['images'] case final List images) m['images'] = [for (final i in images) i is String ? _local(i) : i];
+    }
+    return j;
   }
 
   static String? _base(String? p) => p?.split(RegExp(r'[\\/]')).last;

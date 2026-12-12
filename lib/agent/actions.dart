@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,6 +22,7 @@ import '../plugins/host.dart';
 import '../plugins/manifest.dart';
 import '../plugins/store.dart';
 import 'action_changes.dart';
+import 'action_context.dart';
 import 'action_settings.dart';
 
 typedef ActionBuilder = FutureOr<List<ActionChange>> Function(AgentContext context, String op, Json json);
@@ -561,8 +563,38 @@ List<ActionChange> _theme(AgentContext c, String op, Json j) {
     'version': 2,
   };
   _text(manifest, 'name');
+  // 背景图：light / dark 里的 background 写「可用图片」的名字（@图1、@画图1…），这里换成包内文件名；
+  // 原图按指纹存一份到 themeImageStage，改动里只记指纹（themeFilesKey），由写主题那一步打进主题包。
+  final images = actionImages(c.ref, c.chat);
+  final files = <String, String>{};
+  for (final mode in ['light', 'dark']) {
+    final scheme = manifest[mode];
+    if (scheme is! Json || scheme['background'] is! String) continue;
+    final name = (scheme['background'] as String).trim();
+    final image = images[name];
+    if (image == null) {
+      throw FormatException(images.isEmpty
+          ? '背景图「$name」找不到：这条消息没有图片，最近也没有站内画图'
+          : '背景图「$name」找不到，可用的是：${images.keys.join('、')}');
+    }
+    final ext = image.path.split('.').last.toLowerCase();
+    if (!RegExp(r'^(png|webp|jpe?g)$').hasMatch(ext)) throw FormatException('背景图只支持 png / jpg / webp：$name 是 .$ext');
+    final file = 'background_$mode.$ext';
+    final bytes = File(image.path).readAsBytesSync();
+    final key = themeImageKey(bytes);
+    final staged = File('${themeImageStage(c.ref).path}/$key.$ext');
+    if (!staged.existsSync()) {
+      staged.parent.createSync(recursive: true);
+      staged.writeAsBytesSync(bytes);
+    }
+    manifest[mode] = {...scheme, 'background': file};
+    files[file] = key;
+  }
   parseTheme(manifest, id: 'theme_$id', dir: '');
-  return [c.changes.change('theme', 'theme_$id', manifest), c.changes.change('settings', 'themeId', 'theme_$id')];
+  return [
+    c.changes.change('theme', 'theme_$id', {...manifest, if (files.isNotEmpty) themeFilesKey: files}),
+    c.changes.change('settings', 'themeId', 'theme_$id'),
+  ];
 }
 
 List<ActionChange> _chat(AgentContext c, String op, Json j) {

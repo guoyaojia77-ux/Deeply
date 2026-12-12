@@ -13,6 +13,14 @@ import 'app_update.dart';
 
 bool _updateSheetOpen = false;
 
+/// 进度条下面那行字：百分比，知道包多大时再带上「已下载 / 总共」。
+String downloadProgressText(double progress, int? size) {
+  final percent = '下载中 ${(progress * 100).floor()}%';
+  if (size == null || size <= 0) return percent;
+  String mb(num bytes) => (bytes / (1024 * 1024)).toStringAsFixed(1);
+  return '$percent · ${mb(size * progress)} / ${mb(size)} MB';
+}
+
 Future<void> showUpdateSheet(BuildContext context, UpdateInfo info) async {
   if (_updateSheetOpen) return;
   _updateSheetOpen = true;
@@ -190,7 +198,9 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> with WidgetsBindingO
                   ],
                   if (notes != null && notes.isNotEmpty) ...[
                     const SizedBox(height: 16),
-                    Text(notes, style: t.rowTitleStyle),
+                    Text('更新内容', style: t.rowSubtitleStyle.copyWith(color: t.label2)),
+                    const SizedBox(height: 6),
+                    Text(notes, style: t.rowTitleStyle.copyWith(height: 1.6)),
                   ],
                 ],
               ),
@@ -212,7 +222,7 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> with WidgetsBindingO
                   backgroundColor: t.fill2,
                 ),
                 const SizedBox(height: 8),
-                Text(_cancelling ? '正在取消…' : '下载中 ${(_progress * 100).floor()}%', style: t.rowSubtitleStyle),
+                Text(_cancelling ? '正在取消…' : downloadProgressText(_progress, size), style: t.rowSubtitleStyle),
                 SecondaryButton(label: '取消', neutral: true, onTap: _cancelling ? null : _cancelDownload),
               ] else ...[
                 if (!info.force && !_busy && !_waitingForPermission)
