@@ -81,6 +81,26 @@ class MemSource {
       MemSource(chatId: j['chatId'] as String, msgIds: [...(j['msgIds'] as List? ?? const []).cast<String>()]);
 }
 
+/// 记忆卡附图（v1.4）：图片字节不进记录 JSON，存在记忆库的 attachments 表里，
+/// 跟 memory.db 一起导出 / 恢复；记录里只留附件 id、名字、类型和整理时写下的文字说明。
+/// 注入时先给说明，模型支持看图（vision）时再带图片本身。
+class MemAttachment {
+  const MemAttachment({required this.id, required this.name, required this.mime, this.description = '', this.bytes = 0});
+  final String id;
+  final String name;
+  final String mime; // image/jpeg、image/png…
+  final String description; // 整理时写的文字说明；注入先注入它
+  final int bytes; // 字节数，只用于界面显示，不塞图片本体
+  Map<String, Object?> toJson() => {'id': id, 'name': name, 'mime': mime, 'description': description, 'bytes': bytes};
+  factory MemAttachment.fromJson(Map<String, Object?> j) => MemAttachment(
+    id: j['id'] as String,
+    name: j['name'] as String? ?? 'image',
+    mime: j['mime'] as String? ?? 'image/jpeg',
+    description: j['description'] as String? ?? '',
+    bytes: j['bytes'] as int? ?? 0,
+  );
+}
+
 /// L2 记忆卡。不可变：任何修改都生成新 id 的新版本，supersedes 指向旧版本，旧版本 status=archived。
 class MemoryRecord {
   const MemoryRecord({
@@ -96,6 +116,7 @@ class MemoryRecord {
     this.status = 'active',
     required this.createdAt,
     required this.origin,
+    this.attachments = const [],
   });
 
   final String id;
@@ -110,11 +131,13 @@ class MemoryRecord {
   final String status; // active / archived
   final DateTime createdAt;
   final String origin; // auto / user / migrate / plugin:<id>
+  final List<MemAttachment> attachments; // 附图（v1.4），字节在存储的 attachments 表
 
   Map<String, Object?> toJson() => {
     'id': id, 'scope': scope, 'kind': kind, 'title': title, 'text': text,
     'sources': [for (final s in sources) s.toJson()], 'importance': importance, 'pinned': pinned,
     'supersedes': supersedes, 'status': status, 'createdAt': createdAt.millisecondsSinceEpoch, 'origin': origin,
+    'attachments': [for (final a in attachments) a.toJson()],
   };
 }
 
@@ -145,16 +168,107 @@ class Episode {
   };
 }
 
-/// L3 档案：scope 为 user 或 `character:{id}`。每个 scope 一份，版本递增，历史全留可撤销到任意版本。
-class Profile {
-  const Profile({required this.scope, required this.text, required this.version, required this.updatedAt, required this.origin});
-  final String scope;
+/// 档案分支的一次旧版本（v1.4）。分支被改名 / 改正文时，旧状态追加进 history，可回看。
+class MemoryBranchVersion {
+  const MemoryBranchVersion({required this.name, required this.summary, required this.text, required this.at, required this.origin});
+  final String name, summary, text;
+  final DateTime at;
+  final String origin;
+  Map<String, Object?> toJson() => {'name': name, 'summary': summary, 'text': text,
+    'at': at.millisecondsSinceEpoch, 'origin': origin};
+}
+
+/// 档案的一个分支（v1.4）。名字、一行摘要、正文、是否常驻、排序；archived 的分支留在树里可撤销。
+class MemoryBranch {
+  const MemoryBranch({required this.id, required this.name, required this.summary, required this.text,
+    this.pinned = false, this.order = 0, this.archived = false, this.history = const []});
+  /// 迁移出来的单分支固定用这个 id，回退时认它。
+  static const overviewId = 'overview';
+
+  final String id;
+  final String name;
+  final String summary; // 一行摘要：目录里给模型看的
   final String text;
+  final bool pinned; // 常驻：每轮全文注入
+  final int order;
+  final bool archived;
+  final List<MemoryBranchVersion> history;
+
+  MemoryBranch copyWith({String? name, String? summary, String? text, bool? pinned, int? order, bool? archived,
+    List<MemoryBranchVersion>? history}) => MemoryBranch(
+    id: id,
+    name: name ?? this.name,
+    summary: summary ?? this.summary,
+    text: text ?? this.text,
+    pinned: pinned ?? this.pinned,
+    order: order ?? this.order,
+    archived: archived ?? this.archived,
+    history: history ?? this.history,
+  );
+
+  Map<String, Object?> toJson() => {'id': id, 'name': name, 'summary': summary, 'text': text,
+    'pinned': pinned, 'order': order, 'archived': archived,
+    'history': [for (final v in history) v.toJson()]};
+}
+
+String _branchSummary(String text) {
+  final line = text.trim().split('\n').first.trim();
+  final runes = line.runes.toList();
+  return runes.length <= 40 ? line : String.fromCharCodes(runes.take(40));
+}
+
+/// L3 档案：scope 为 `user`、`character:{id}` 或 `library:{id}`（一本书 / 一个知识库的目录树）。
+/// 每个 scope 一份，版本递增，历史全留可撤销到任意版本。
+///
+/// v1.4 起档案是一棵**分支树**：`branches` 是唯一内容来源，`text` 由未归档分支拼出来
+/// （只有一个分支时就是它的正文，保证旧调用与旧测试逐字不变）。
+/// 兼容旧写法 `Profile(text: '整段档案')`：自动变成一个常驻的「概要」分支；旧档案迁移即走这条。
+class Profile {
+  Profile({
+    required this.scope,
+    List<MemoryBranch>? branches,
+    String? text,
+    required this.version,
+    required this.updatedAt,
+    required this.origin,
+  }) : branches = List.unmodifiable(branches ??
+            (text == null || text.trim().isEmpty
+                ? const <MemoryBranch>[]
+                : [MemoryBranch(id: MemoryBranch.overviewId, name: '概要', summary: _branchSummary(text),
+                    text: text, pinned: true, order: 0)]));
+
+  final String scope;
+  final List<MemoryBranch> branches;
   final int version;
   final DateTime updatedAt;
   final String origin;
-  Map<String, Object?> toJson() =>
-      {'scope': scope, 'text': text, 'version': version, 'updatedAt': updatedAt.millisecondsSinceEpoch, 'origin': origin};
+
+  /// 未归档分支，按 order 再按 id 排。目录、注入、整理都用这个顺序。
+  List<MemoryBranch> get activeBranches {
+    final active = [for (final branch in branches) if (!branch.archived) branch];
+    active.sort((a, b) {
+      final byOrder = a.order.compareTo(b.order);
+      return byOrder != 0 ? byOrder : a.id.compareTo(b.id);
+    });
+    return active;
+  }
+
+  /// 兼容旧调用：整篇档案的视图。
+  /// 有「概要」分支时就是概要的正文（旧版整篇档案的位置，改它不会碰其他分支）；
+  /// 没有概要时把未归档分支拼起来（中间的分支才用得上）。
+  String get text {
+    final active = activeBranches;
+    if (active.isEmpty) return '';
+    final overview = active.where((branch) => branch.id == MemoryBranch.overviewId).firstOrNull;
+    if (overview != null) return overview.text;
+    if (active.length == 1) return active.single.text;
+    return active.map((branch) => '${branch.name}\n${branch.text}').join('\n\n');
+  }
+
+  Map<String, Object?> toJson() => {
+    'scope': scope, 'text': text, 'version': version, 'updatedAt': updatedAt.millisecondsSinceEpoch,
+    'origin': origin, 'branches': [for (final branch in branches) branch.toJson()],
+  };
 }
 
 /// 知识库（library 作用域）的元数据。条目就是 `scope=library:{id}`、kind=setting、带 title 的记忆卡。
@@ -180,28 +294,35 @@ sealed class MemoryOp {
 }
 
 class AddOp extends MemoryOp {
-  const AddOp({required this.scope, required this.kind, this.title, required this.text, this.importance = 1, this.sources = const []});
+  const AddOp({required this.scope, required this.kind, this.title, required this.text, this.importance = 1, this.sources = const [],
+    this.attachments = const []});
   final String scope, kind, text;
   final String? title;
   final int importance;
   final List<MemSource> sources;
+  final List<MemAttachment> attachments;
   @override
   Map<String, Object?> toJson() => {'op': 'add', 'scope': scope, 'kind': kind, 'title': title, 'text': text,
-    'importance': importance, 'sources': [for (final s in sources) s.toJson()]};
+    'importance': importance, 'sources': [for (final s in sources) s.toJson()],
+    'attachments': [for (final a in attachments) a.toJson()]};
 }
 
 /// 生成 target 的新版本（新 id，supersedes=target）。未给的字段沿用旧值。target 必须是 active 且对整理器可见过的卡。
 class UpdateOp extends MemoryOp {
-  const UpdateOp({required this.target, this.text, this.title, this.kind, this.importance, this.pinned, this.sources = const []});
+  const UpdateOp({required this.target, this.text, this.title, this.kind, this.importance, this.pinned, this.sources = const [],
+    this.attachments});
   final String target;
   final String? text, title, kind;
   final int? importance;
   /// 置顶 / 取消置顶（只允许 origin=user 的提交改；整理器给出的 pinned 一律拒绝）。
   final bool? pinned;
   final List<MemSource> sources;
+  /// 给了就替换整组附图；null = 沿用旧附图（v1.4）。
+  final List<MemAttachment>? attachments;
   @override
   Map<String, Object?> toJson() => {'op': 'update', 'target': target, 'text': text, 'title': title, 'kind': kind,
-    'importance': importance, 'pinned': pinned, 'sources': [for (final s in sources) s.toJson()]};
+    'importance': importance, 'pinned': pinned, 'sources': [for (final s in sources) s.toJson()],
+    'attachments': attachments == null ? null : [for (final a in attachments!) a.toJson()]};
 }
 
 /// 把若干同作用域的卡合成一张新卡；被合并的全部 archived，新卡 supersedes 取第一张。pinned 的卡不能被合并。
@@ -221,13 +342,43 @@ class ArchiveOp extends MemoryOp {
   Map<String, Object?> toJson() => {'op': 'archive', 'target': target, 'reason': reason};
 }
 
-/// 档案整篇改写成 text（生成新版本）。basedOnVersion 必须等于当前版本，否则拒绝（防止覆盖别人刚改的）。
+/// 档案整篇改写成一个「概要」分支（生成新版本）。basedOnVersion 必须等于当前版本，否则拒绝。
+/// v1.4：档案是分支树，这个操作只改「概要」分支（没有就新建），不动其他分支；旧写法靠它兼容。
 class ProfileOp extends MemoryOp {
   const ProfileOp({required this.scope, required this.text, required this.basedOnVersion});
   final String scope, text;
   final int basedOnVersion; // 档案还不存在时为 0
   @override
   Map<String, Object?> toJson() => {'op': 'profile', 'scope': scope, 'text': text, 'basedOnVersion': basedOnVersion};
+}
+
+/// 档案分支操作（v1.4）：add / edit / rename / archive。
+/// `branch` 填分支 id 或名字（模型只见过名字，两种都认）；basedOnVersion 必须等于当前档案版本。
+class BranchOp extends MemoryOp {
+  const BranchOp({
+    required this.scope,
+    required this.action,
+    this.branch,
+    this.name,
+    this.summary,
+    this.text,
+    this.pinned,
+    this.order,
+    this.basedOnVersion = 0,
+  });
+  final String scope;
+  final String action; // add / edit / rename / archive
+  final String? branch; // 目标分支的 id 或名字；add 可空（用 name 当名字）
+  final String? name; // add / rename 必填；edit 时给了就改名
+  final String? summary;
+  final String? text;
+  final bool? pinned;
+  final int? order;
+  final int basedOnVersion;
+  @override
+  Map<String, Object?> toJson() => {'op': 'branch', 'scope': scope, 'action': action, 'branch': branch,
+    'name': name, 'summary': summary, 'text': text, 'pinned': pinned, 'order': order,
+    'basedOnVersion': basedOnVersion};
 }
 
 /// 追加一章。fromMsgId 必须是该对话游标之后的第一条消息，toMsgId 不早于 fromMsgId。
@@ -312,6 +463,14 @@ abstract class MemoryStore {
   Future<void> indexMessages(String chatId, List<({String id, String role, String text, DateTime at})> messages);
   Future<void> unindexChat(String chatId);
 
+  /// 存一张附图（v1.4），返回附件 id。字节与记录分开存，跟整库一起导出 / 恢复。
+  /// 默认实现 = 这个存储不支持图片；注入仍会给出记录里的文字说明（降级可见，不吞错）。
+  Future<String> putAttachment(List<int> bytes, {required String name, required String mime, String description = ''}) async =>
+      throw UnsupportedError('当前记忆插件不支持图片记忆');
+
+  /// 读回附图字节；附件不存在返回 null。
+  Future<List<int>?> attachmentBytes(String id) async => null;
+
   /// 备份：导出 / 原子恢复整库（含游标、版本链、索引之外的全部数据）。
   Future<List<int>> export();
   Future<void> restore(List<int> bytes);
@@ -341,7 +500,8 @@ class ConsolidateRequest {
   final List<({String id, String role, String text})> messages;
   /// 宿主先用 recall 按这段内容召回的相关旧卡（全文），update/merge 只能针对这里出现过的 id。
   final List<MemoryRecord> related;
-  /// 相关档案（user、当前角色）的当前版本，ProfileOp.basedOnVersion 以此为准。
+  /// 相关档案（user、当前角色、本对话范围内的知识库）的当前版本，ProfileOp / BranchOp 的
+  /// basedOnVersion 以此为准。
   final List<Profile> profiles;
   final ModelSource source; // 跟随这轮对话所选来源（作者原则：选哪个来源只走哪个来源）
   /// 来源 id（v1.2）。JS 整理器拿不到 ModelSource 对象，用它经 deeply.llm 走同一来源。
@@ -422,6 +582,8 @@ class ContextRequest {
     required this.episodes,
     required this.hits,
     required this.profiles,
+    this.focusText = '',
+    this.requestedBranches = const {},
   });
   final String chatId, mode, provider;
   final String? characterId;
@@ -433,15 +595,20 @@ class ContextRequest {
   final List<Episode> episodes;
   final List<MemoryHit> hits;
   final List<Profile> profiles;
+  /// 本轮用来挑分支的焦点文字（最近几条消息），v1.4。
+  final String focusText;
+  /// 模型上一轮在回复里点名要打开的分支（名字或 id），v1.4。预算再紧也要给全文。
+  final Set<String> requestedBranches;
   Map<String, Object?> toJson() => {'chatId': chatId, 'mode': mode, 'characterId': characterId, 'provider': provider,
     'totalTokens': totalTokens, 'fixedTokens': fixedTokens,
     'messages': [for (final m in messages) {'id': m.id, 'tokens': m.tokens}], 'coveredThrough': coveredThrough,
     'episodes': [for (final e in episodes) e.toJson()], 'hits': [for (final h in hits) h.toJson()],
-    'profiles': [for (final p in profiles) p.toJson()]};
+    'profiles': [for (final p in profiles) p.toJson()], 'focusText': focusText,
+    'requestedBranches': [...requestedBranches]};
 }
 
 class ContextPlan {
-  const ContextPlan({required this.rawFrom, required this.episodeIds, required this.hitIds, required this.profileScopes, this.notes = const [], this.degradedReason});
+  const ContextPlan({required this.rawFrom, required this.episodeIds, required this.hitIds, required this.profileScopes, this.notes = const [], this.degradedReason, this.branchIds = const []});
   /// 非空 = 可见降级（v1.2）：额度实在放不下且同步整理失败，原文窗口允许越过已覆盖区间。
   /// 这是 I1 唯一的例外；宿主必须同时发 memory.consolidate.failed，让界面显示「前面的内容还没整理好」。
   final String? degradedReason;
@@ -451,10 +618,12 @@ class ContextPlan {
   final List<String> episodeIds;
   final List<String> hitIds;
   final List<String> profileScopes; // 档案必带：宿主会把缺的补回来
+  /// 除了目录和常驻分支，这一轮还要注入全文的分支 id（v1.4）。
+  final List<String> branchIds;
   final List<String> notes; // 调试用：为什么这样分
   Map<String, Object?> toJson() =>
       {'rawFrom': rawFrom, 'episodeIds': episodeIds, 'hitIds': hitIds, 'profileScopes': profileScopes, 'notes': notes,
-        'degradedReason': degradedReason};
+        'degradedReason': degradedReason, 'branchIds': branchIds};
 }
 
 /// 预算分配：决定这一轮放哪些档案、章节、召回结果和多少原文。

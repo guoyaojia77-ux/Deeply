@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,6 +17,9 @@ import '../kernel/memory_api.dart';
 import '../kernel/builtin/common.dart';
 import '../kernel/kernel.dart';
 import '../memory/v3/consolidate.dart';
+import '../plugins/host.dart';
+import '../plugins/manifest.dart';
+import '../plugins/store.dart';
 import 'action_changes.dart';
 import 'action_settings.dart';
 
@@ -28,7 +32,13 @@ class AgentAction {
   final ActionBuilder apply;
 
   String describe(Json json) {
-    final name = json['kb'] ?? json['newName'] ?? json['name'] ?? json['title'];
+    final manifest = json['manifest'];
+    final name = json['kb'] ??
+        json['newName'] ??
+        json['name'] ??
+        json['title'] ??
+        (manifest is Map ? manifest['name'] ?? manifest['id'] : null) ??
+        json['id'];
     if (fence == 'memory' && op == 'add') {
       return switch (json['scope']) {
         'me' => '已存进关于我',
@@ -42,7 +52,7 @@ class AgentAction {
 
   Future<void> undo(ActionChanges changes, ActionChange snapshot) => changes.write(snapshot, snapshot.before);
 
-  bool get destructive => const {'delete', 'forget', 'remove', 'remove_entry'}.contains(op);
+  bool get destructive => const {'delete', 'uninstall', 'forget', 'remove', 'remove_entry'}.contains(op);
 }
 
 final agentActions = <(String, String), AgentAction>{
@@ -77,7 +87,15 @@ final agentActions = <(String, String), AgentAction>{
     (
       'plugin',
       _plugin,
-      {'create': '已导入插件', 'update': '已更新插件', 'enable': '已启用插件', 'disable': '已停用插件', 'delete': '已删除插件'},
+      {
+        'create': '已导入插件',
+        'install': '已安装插件',
+        'update': '已更新插件',
+        'enable': '已启用插件',
+        'disable': '已停用插件',
+        'delete': '已删除插件',
+        'uninstall': '已卸载插件',
+      },
     ),
     ('character', _character, {'create': '已创建角色', 'update': '已更新角色', 'delete': '已删除角色', 'forget': '已清除角色过往'}),
     ('persona', _persona, {'create': '已创建人设', 'update': '已更新人设', 'use': '已切换人设'}),
@@ -255,7 +273,169 @@ Future<List<ActionChange>> _knowledge(AgentContext c, String op, Json j) async {
 }
 
 List<ActionChange> _skill(AgentContext c, String op, Json j) => _pack(c, op, j, plugin: false);
-List<ActionChange> _plugin(AgentContext c, String op, Json j) => _pack(c, op, j, plugin: true);
+
+List<ActionChange> _plugin(AgentContext c, String op, Json j) {
+  if (_isRuntimePluginCard(c, op, j)) return _runtimePlugin(c, op, j);
+  return _pack(c, op, j, plugin: true);
+}
+
+bool _isRuntimePluginCard(AgentContext c, String op, Json j) {
+  if (op == 'install' || op == 'uninstall') return true;
+  if (j['manifest'] is Map ||
+      j['main'] is String ||
+      j['mainJs'] is String ||
+      j['code'] is String ||
+      j['files'] is Map ||
+      j['api'] is int) {
+    return true;
+  }
+  final query = j['id'] ?? j['name'];
+  if (query is String && query.trim().isNotEmpty) {
+    try {
+      final installed = c.ref.read(pluginHostProvider).plugins.values;
+      final q = query.trim();
+      final key = normalizeKbName(q);
+      return installed.any((p) => p.id == q || normalizeKbName(p.manifest.name) == key);
+    } catch (_) {
+      return false;
+    }
+  }
+  return false;
+}
+
+List<ActionChange> _runtimePlugin(AgentContext c, String op, Json j) {
+  final Map<String, InstalledPlugin> installedMap;
+  try {
+    installedMap = c.ref.read(pluginHostProvider).plugins;
+  } catch (_) {
+    throw const FormatException('插件宿主暂不可用');
+  }
+
+  InstalledPlugin? findInstalled() {
+    final rawId = j['id'] ?? (j['manifest'] is Map ? (j['manifest'] as Map)['id'] : null);
+    if (rawId is String && rawId.trim().isNotEmpty && installedMap.containsKey(rawId.trim())) {
+      return installedMap[rawId.trim()];
+    }
+    final query = rawId ?? j['name'] ?? (j['manifest'] is Map ? (j['manifest'] as Map)['name'] : null);
+    if (query is! String || query.trim().isEmpty) return null;
+    if (installedMap.isEmpty) return null;
+    try {
+      return _find<InstalledPlugin>(installedMap.values, query.trim(), (p) => p.manifest.name, id: (p) => p.id);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  if (op == 'delete' || op == 'uninstall') {
+    final target = findInstalled();
+    if (target == null) throw FormatException('找不到插件「${j['id'] ?? j['name'] ?? ''}」');
+    return [c.changes.change('runtimePlugin', target.id, null)];
+  }
+
+  if (op == 'enable' || op == 'disable') {
+    final target = findInstalled();
+    if (target == null) throw FormatException('找不到插件「${j['id'] ?? j['name'] ?? ''}」');
+    final before = c.changes.read('runtimePlugin', target.id);
+    if (before is! Map<String, dynamic>) throw const FormatException('无法读取插件信息');
+    return [c.changes.change('runtimePlugin', target.id, {...before, 'enabled': op == 'enable'})];
+  }
+
+  final existing = op == 'update' ? findInstalled() : null;
+  if (op == 'update' && existing == null && j['manifest'] is! Map) {
+    throw FormatException('找不到要更新的插件「${j['id'] ?? j['name'] ?? ''}」');
+  }
+
+  final manifestMap = <String, dynamic>{
+    if (existing != null) ...existing.manifest.raw,
+    if (j['manifest'] is Map) ...Map<String, dynamic>.from(j['manifest'] as Map),
+  };
+  for (final field in const ['api', 'id', 'name', 'version', 'author', 'description', 'permissions', 'settings']) {
+    if (j.containsKey(field) && !manifestMap.containsKey(field)) {
+      manifestMap[field] = j[field];
+    }
+  }
+  manifestMap.putIfAbsent('api', () => 2);
+  final mainCode = switch (j['main'] ?? j['mainJs'] ?? j['code']) {
+    final String s when s.trim().isNotEmpty => s,
+    _ => null,
+  };
+  if (mainCode != null && (manifestMap['main'] is! String || (manifestMap['main'] as String).trim().isEmpty)) {
+    manifestMap['main'] = 'main.js';
+  }
+  if (manifestMap['id'] is! String || (manifestMap['id'] as String).trim().isEmpty) {
+    manifestMap['id'] = existing?.id ?? 'ai-${newId().toLowerCase()}';
+  }
+  final manifest = PluginManifest.parse(manifestMap);
+
+  final files = <String, String>{};
+  if (existing != null) {
+    final snap = c.changes.read('runtimePlugin', existing.id);
+    if (snap is Map && snap['files'] is Map) {
+      for (final entry in (snap['files'] as Map).entries) {
+        if (entry.key is String && entry.value is String) {
+          files[entry.key as String] = entry.value as String;
+        }
+      }
+    }
+  }
+
+  files['plugin.json'] = base64Encode(utf8.encode(jsonEncode(manifestMap)));
+  if (mainCode != null) {
+    final mainPath = manifest.main ?? 'main.js';
+    files[mainPath] = base64Encode(utf8.encode(mainCode));
+  }
+
+  final rawFiles = j['files'];
+  if (rawFiles is Map) {
+    for (final entry in rawFiles.entries) {
+      final rel = safePath('${entry.key}');
+      if (rel == null) throw FormatException('插件文件路径不合法：${entry.key}');
+      files[rel] = _encodePluginFileValue(entry.value);
+    }
+  }
+
+  if (manifest.main != null && !files.containsKey(manifest.main)) {
+    throw FormatException('插件包缺少入口文件 ${manifest.main}');
+  }
+
+  return [
+    c.changes.change('runtimePlugin', manifest.id, {
+      'id': manifest.id,
+      'enabled': true,
+      'granted': manifest.permissions,
+      'files': files,
+    }),
+  ];
+}
+
+String _encodePluginFileValue(Object? value) {
+  if (value is Map) {
+    if (value['base64'] is String) {
+      // 校验 base64 合法性
+      base64Decode(value['base64'] as String);
+      return value['base64'] as String;
+    }
+    if (value['text'] is String) {
+      return base64Encode(utf8.encode(value['text'] as String));
+    }
+    throw const FormatException('插件文件内容须为文本或 base64');
+  }
+  if (value is! String) throw const FormatException('插件文件内容须为文本或 base64');
+  if (value.startsWith('data:')) {
+    final marker = value.indexOf(';base64,');
+    if (marker > 0) {
+      final b64 = value.substring(marker + 8).trim();
+      base64Decode(b64);
+      return b64;
+    }
+  }
+  if (value.startsWith('base64:')) {
+    final b64 = value.substring(7).trim();
+    base64Decode(b64);
+    return b64;
+  }
+  return base64Encode(utf8.encode(value));
+}
 
 List<ActionChange> _pack(AgentContext c, String op, Json j, {required bool plugin}) {
   final name = _text(j, 'name');

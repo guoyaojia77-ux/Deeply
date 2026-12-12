@@ -80,7 +80,7 @@ class ActionNotice extends Notifier<ActionReceipt?> {
 final actionLogProvider = NotifierProvider<ActionLog, List<ActionReceipt>>(ActionLog.new);
 
 class ActionLog extends Notifier<List<ActionReceipt>> {
-  Future<void> _pending = Future.value();
+  Future<void>? _pending;
 
   @override
   List<ActionReceipt> build() {
@@ -105,8 +105,13 @@ class ActionLog extends Notifier<List<ActionReceipt>> {
   ];
 
   Future<T> _serialize<T>(Future<T> Function() task) {
-    final next = _pending.then((_) => task());
-    _pending = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    final prev = _pending;
+    final next = prev == null ? Future<T>.sync(task) : prev.then((_) => task());
+    late final Future<void> tail;
+    tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {}).whenComplete(() {
+      if (identical(_pending, tail)) _pending = null;
+    });
+    _pending = tail;
     return next;
   }
 

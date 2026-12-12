@@ -4,6 +4,7 @@ import '../core/appearance.dart';
 import '../core/surface.dart';
 import '../core/tokens.dart';
 import '../core/widgets.dart';
+import '../kernel/slots.dart';
 import '../llm/key_detect.dart';
 import '../llm/key_profiles.dart';
 
@@ -116,7 +117,13 @@ class KeyCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tok.of(context);
     final palette = keyCardPalette(t, profile.provider);
-    if (compact) return _buildCompact(context, t, palette);
+    // 模型弹层里的小卡跟随插件的 chip 样式（和模式胶囊、模型胶囊同一套）。
+    if (compact) {
+      return StyleBuilder(
+        component: StyleComponent.chip,
+        builder: (context, style) => _buildCompact(context, t, palette, style),
+      );
+    }
     return _buildStandard(context, t, palette);
   }
 
@@ -134,25 +141,31 @@ class KeyCard extends StatelessWidget {
     return '待完善';
   }
 
-  Widget _buildCompact(BuildContext context, Tok t, KeyCardPalette palette) {
-    final radius = BorderRadius.circular(t.controlCorner);
+  Widget _buildCompact(BuildContext context, Tok t, KeyCardPalette palette, ComponentStyle? style) {
+    final radius = style?.radius ?? BorderRadius.circular(t.controlCorner);
     final hasKey = profile.activeKey != null;
     final masked = hasKey ? maskKey(profile.activeKey!) : '待添加';
     final showPlatform = profile.name != profile.platform;
+    final fg = style?.fg;
+    // 有样式时：底色 / 描边 / 阴影按样式；「当前使用」用样式的 accent 加粗描边标出来（没 accent 就用卡面强调色）。
+    final BoxBorder border = style != null && style.hasBorder && !active
+        ? style.border!
+        : Border.all(
+            color: active
+                ? (style?.accent ?? palette.accent.withValues(alpha: t.dark ? .7 : .55))
+                : palette.border,
+            width: active ? (style != null ? 2 : 1.2) : .5,
+          );
     final card = DecoratedBox(
       decoration: BoxDecoration(
-        color: palette.surface,
+        color: style?.bg ?? palette.surface,
+        image: style?.image,
         borderRadius: radius,
-        border: Border.all(
-          color: active
-              ? palette.accent.withValues(alpha: t.dark ? .7 : .55)
-              : palette.border,
-          width: active ? 1.2 : .5,
-        ),
-        boxShadow: t.selectionGlow(active),
+        border: border,
+        boxShadow: style != null && style.hasShadow ? style.shadow : t.selectionGlow(active),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: style?.padding ?? const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(
           children: [
             _StatusDot(
@@ -170,7 +183,7 @@ class KeyCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: Tok.actionSize,
                         fontWeight: FontWeight.w600,
-                        color: t.label,
+                        color: fg ?? t.label,
                       ),
                     ),
                     if (showPlatform)
@@ -195,7 +208,7 @@ class KeyCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: Tok.captionSize,
                 fontWeight: FontWeight.w500,
-                color: hasKey ? t.label2 : t.label3,
+                color: fg?.withValues(alpha: hasKey ? .75 : .5) ?? (hasKey ? t.label2 : t.label3),
                 letterSpacing: .4,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),

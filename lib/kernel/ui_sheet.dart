@@ -63,9 +63,7 @@ Future<bool> showUiConfirm(
   final t = Tok.of(context);
   final ok = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      backgroundColor: t.card,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.cardCorner)),
+    builder: (ctx) => AppDialog(
       title: title == null ? null : Text(title, style: t.dialogTitleStyle),
       content: Text(
         text,

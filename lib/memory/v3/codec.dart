@@ -13,6 +13,7 @@ MemoryRecord decodeRecord(Json j) => MemoryRecord(
   importance: j['importance'] as int, pinned: j['pinned'] as bool,
   supersedes: j['supersedes'] as String?, status: j['status'] as String,
   createdAt: time(j, 'createdAt'), origin: j['origin'] as String,
+  attachments: [for (final raw in (j['attachments'] as List? ?? const [])) MemAttachment.fromJson(object(raw))],
 );
 
 Episode decodeEpisode(Json j) => Episode(
@@ -21,8 +22,22 @@ Episode decodeEpisode(Json j) => Episode(
   createdAt: time(j, 'createdAt'), model: j['model'] as String? ?? '', legacy: j['legacy'] as bool? ?? false,
 );
 
+MemoryBranch decodeBranch(Json j) => MemoryBranch(
+  id: j['id'] as String, name: j['name'] as String, summary: j['summary'] as String? ?? '',
+  text: j['text'] as String? ?? '', pinned: j['pinned'] as bool? ?? false, order: j['order'] as int? ?? 0,
+  archived: j['archived'] as bool? ?? false,
+  history: [
+    for (final raw in (j['history'] as List? ?? const []))
+      MemoryBranchVersion(name: object(raw)['name'] as String? ?? '', summary: object(raw)['summary'] as String? ?? '',
+        text: object(raw)['text'] as String? ?? '', at: time(object(raw), 'at'), origin: object(raw)['origin'] as String? ?? ''),
+  ],
+);
+
 Profile decodeProfile(Json j) => Profile(
-  scope: j['scope'] as String, text: j['text'] as String, version: j['version'] as int,
+  scope: j['scope'] as String,
+  text: j['text'] as String?,
+  branches: j['branches'] is List ? [for (final raw in j['branches'] as List) decodeBranch(object(raw))] : null,
+  version: j['version'] as int,
   updatedAt: time(j, 'updatedAt'), origin: j['origin'] as String,
 );
 
@@ -48,7 +63,7 @@ MemoryQuery decodeQuery(Json j) => MemoryQuery(
 ContextPlan decodePlan(Json j) => ContextPlan(
   degradedReason: j['degradedReason'] as String?,
   rawFrom: j['rawFrom'] as String, episodeIds: strings(j['episodeIds']), hitIds: strings(j['hitIds']),
-  profileScopes: strings(j['profileScopes']), notes: strings(j['notes']),
+  profileScopes: strings(j['profileScopes']), notes: strings(j['notes']), branchIds: strings(j['branchIds']),
 );
 
 bool validScope(String scope) =>

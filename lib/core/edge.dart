@@ -3,9 +3,23 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// 可检测是否已销毁的坐标通知器，避免帧后回调在容器销毁后继续写值。
+class EdgeNotifier extends ValueNotifier<double?> {
+  EdgeNotifier(super.value);
+
+  bool _disposed = false;
+  bool get isDisposed => _disposed;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
+
 /// 输入框上沿在屏幕上的 y 坐标（宠物趴在这条线上）。输入框不在时为 null。
 final composerTopProvider = Provider<ValueNotifier<double?>>((ref) {
-  final n = ValueNotifier<double?>(null);
+  final n = EdgeNotifier(null);
   ref.onDispose(n.dispose);
   return n;
 });
@@ -23,12 +37,28 @@ class EdgeReporter extends SingleChildRenderObjectWidget {
 }
 
 class RenderEdge extends RenderProxyBox {
-  RenderEdge(this.notifier);
-  ValueNotifier<double?> notifier;
+  RenderEdge(this._notifier);
+  ValueNotifier<double?> _notifier;
+  ValueNotifier<double?> get notifier => _notifier;
+  set notifier(ValueNotifier<double?> value) {
+    if (identical(_notifier, value)) return;
+    _notifier = value;
+    _reportVersion++;
+  }
+
+  int _reportVersion = 0;
+
+  bool _isDisposed(ValueNotifier<double?> target) => target is EdgeNotifier && target.isDisposed;
 
   void _report(double? y) {
-    if (notifier.value == y) return;
-    SchedulerBinding.instance.addPostFrameCallback((_) => notifier.value = y);
+    final target = _notifier;
+    if (_isDisposed(target) || target.value == y) return;
+    final version = ++_reportVersion;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (version != _reportVersion || _isDisposed(target)) return;
+      if (target.value == y) return;
+      target.value = y;
+    });
   }
 
   @override

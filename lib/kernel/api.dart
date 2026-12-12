@@ -67,6 +67,7 @@ abstract final class Ev {
   static const replyDone = 'reply.done';
   static const memoryExtract = 'memory.extract';
   static const uiAction = 'ui.action';
+  static const petting = 'pet.petting';
 
   /// 事件 → 分发方式（定死）。
   static const modes = <String, EventMode>{
@@ -89,6 +90,7 @@ abstract final class Ev {
     replyDone: EventMode.emit,
     memoryExtract: EventMode.intercept,
     uiAction: EventMode.emit,
+    petting: EventMode.emit,
   };
 }
 

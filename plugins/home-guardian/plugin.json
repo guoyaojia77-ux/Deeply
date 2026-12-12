@@ -1,0 +1,46 @@
+{
+  "type": "plugin",
+  "api": 2,
+  "id": "home-guardian",
+  "name": "守望主页",
+  "version": "1.0.0",
+  "author": "Deeply",
+  "description": "全屏壁纸、大时钟、玻璃环头像、陪伴天数与底部胶囊导航的守望风主页外壳",
+  "main": "main.js",
+  "permissions": [
+    "shell",
+    "pages",
+    "characters.read",
+    "chats.read",
+    "appearance"
+  ],
+  "settings": [
+    {
+      "key": "characterId",
+      "type": "text",
+      "label": "主页角色 ID",
+      "hint": "留空自动选择第一位角色",
+      "default": ""
+    },
+    {
+      "key": "greeting",
+      "type": "text",
+      "label": "问候语",
+      "hint": "显示在天数下方",
+      "default": "主人，你来了。"
+    },
+    {
+      "key": "showImagesTab",
+      "type": "toggle",
+      "label": "显示图片标签",
+      "default": true
+    },
+    {
+      "key": "fixedTime",
+      "type": "text",
+      "label": "固定时钟（留空跟随系统）",
+      "hint": "例如 2026-12-09T02:41:00",
+      "default": ""
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import '../core/config.dart';
 import '../net/api_client.dart';
 import '../net/retry.dart';
+import '../pay/pay_api.dart' show payGatewayMessage;
 import 'site_core.dart';
 
 /// New API 站点接口。
@@ -677,6 +678,99 @@ class SiteApi {
 
   /// 从 Set-Cookie 里解析会话 cookie（同时认 new_api_refresh 与 session）。
   static SessionCookie? _cookieOf(String? raw) => parseSessionCookie(raw);
+
+  // ── 在线充值：支付网关（站点 /pay-api/ 下，见 lib/pay/pay_api.dart） ──
+
+  /// 套餐直充下单。只发档位和渠道，价格由网关的档位表决定。
+  ///
+  /// 不套 withRetry：建单请求发出去但没收到回应时重试，网关里会多出一笔待付单，
+  /// 用户只付其中一笔，另一笔永远挂着。宁可让用户自己再点一次。
+  /// 网关要表单里的 `token`（拿去站点 /api/user/self 换用户 id），同时带 Bearer。
+  Future<Map<String, dynamic>> createPackageOrder({
+    required String bearer,
+    required String tier,
+    required String channel,
+  }) async {
+    final token = bearer.trim();
+    if (token.isEmpty) {
+      throw const ApiException('还没登录站点账户', fixHint: '用账号密码登录后才能在线充值');
+    }
+    final j = await _gateway(
+      'POST',
+      siteUri('/pay-api/api/pay/package'),
+      bearer: token,
+      form: {'tier': tier, 'channel': channel, 'token': token},
+    );
+    final code = j['code'];
+    if (code is num && code.toInt() != 1) {
+      final msg = '${j['msg'] ?? ''}'.trim();
+      // auth_failed：网关拿这个令牌换不到用户，通常是 access_token 过期。标成 401，
+      // 让 AuthNotifier 续期后重试一次——网关是在建单之前拒的，重试不会多出一笔单。
+      throw ApiException(
+        payGatewayMessage(msg),
+        fixHint: msg.isEmpty ? '网关没给原因，原始返回：${_rawDetail(jsonEncode(j))}' : '网关原话：$msg',
+        status: msg == 'auth_failed' ? 401 : null,
+        retryable: false,
+      );
+    }
+    return j;
+  }
+
+  /// 查一笔套餐单的状态（不需要登录凭证，订单号就是凭据）。
+  Future<Map<String, dynamic>> packageOrderStatus(String outTradeNo) {
+    final no = outTradeNo.trim();
+    if (no.isEmpty) throw const ApiException('订单号是空的');
+    return _gateway('GET', siteUri('/pay-api/api/pay/status').replace(queryParameters: {'out_trade_no': no}));
+  }
+
+  /// 支付网关的统一出口。网关不是 New API，信封是 `{code, msg, ...}`，
+  /// 所以不走 [_sendOnce] 的 `{success, message}` 判定；报错照样带上原始返回。
+  Future<Map<String, dynamic>> _gateway(
+    String method,
+    Uri uri, {
+    String? bearer,
+    Map<String, String>? form,
+  }) async {
+    final client = inner ?? http.Client();
+    try {
+      final req = http.Request(method, uri)
+        ..headers.addAll({
+          'Accept': 'application/json',
+          if (bearer != null && bearer.isNotEmpty) 'Authorization': 'Bearer $bearer',
+        });
+      if (form != null) req.bodyFields = form;
+      final resp = await client.send(req).timeout(const Duration(seconds: 30));
+      final text = await resp.stream.bytesToString();
+      if (resp.statusCode == 401) {
+        throw const ApiException('登录已失效', fixHint: '重新登录一次站点账户', status: 401);
+      }
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        final detail = _rawDetail(text);
+        throw ApiException(
+          '支付网关返回 ${resp.statusCode}${detail.isEmpty ? '' : '：$detail'}',
+          status: resp.statusCode,
+        );
+      }
+      if (text.trim().isEmpty) {
+        throw ApiException('支付网关没给返回', fixHint: '${uri.path} 回了空响应');
+      }
+      final decoded = _decodeOrThrow(text);
+      if (decoded is! Map) {
+        throw ApiException('支付网关返回的不是 JSON 对象', fixHint: _rawDetail(text));
+      }
+      return decoded.cast<String, dynamic>();
+    } on ApiException {
+      rethrow;
+    } on TimeoutException {
+      throw const ApiException('支付网关没响应', fixHint: '检查网络，或稍后再试');
+    } on SocketException {
+      throw ApiException('连不上 ${uri.host}', fixHint: '看看网络通不通');
+    } on http.ClientException catch (e) {
+      throw ApiException('请求失败：${e.message}');
+    } finally {
+      if (inner == null) client.close();
+    }
+  }
 }
 
 /// 站点用户。额度的单位是站点配置的 quota_per_unit（这个站点 1 美元 = 500000）。

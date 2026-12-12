@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import '../../kernel/memory_api.dart';
 import 'codec.dart';
@@ -96,7 +96,14 @@ class JsMemoryStore extends MemoryStore {
     final scopes = <String>{
       if (chatId != null) MemScope.chat(chatId),
       for (final op in ops)
-        if (op is AddOp) op.scope else if (op is ProfileOp) op.scope else if (op is EpisodeOp) MemScope.chat(op.chatId),
+        if (op is AddOp)
+          op.scope
+        else if (op is ProfileOp)
+          op.scope
+        else if (op is BranchOp)
+          op.scope
+        else if (op is EpisodeOp)
+          MemScope.chat(op.chatId),
     };
     final result = decodeCommit(object(await _call('commit', [
       [for (final op in ops) op.toJson()],

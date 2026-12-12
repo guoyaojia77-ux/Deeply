@@ -586,16 +586,13 @@ Future<void> _pickAccent(BuildContext context, Color initial, ValueChanged<Color
 Future<void> _pickAppIcon(BuildContext context, WidgetRef ref, AppIconStyle icon) async {
   final set = ref.read(settingsProvider.notifier);
   if (ref.read(settingsProvider).appIcon == icon.id) return;
-  final t = Tok.of(context);
   final ok = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      backgroundColor: t.card,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.cardCorner)),
+    builder: (ctx) => AppDialog(
       title: Text('换成「${icon.name}」？'),
       content: Text(
         '桌面上的 Deeply 会刷新一下，个别手机要等几秒才变；图标位置可能回到最后一页。',
-        style: TextStyle(color: t.label2, fontSize: Tok.actionSize, height: 1.5),
+        style: TextStyle(color: Tok.of(ctx).label2, fontSize: Tok.actionSize, height: 1.5),
       ),
       actions: [
         SecondaryButton(label: '取消', onTap: () => Navigator.pop(ctx)),

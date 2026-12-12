@@ -27,6 +27,8 @@ import 'package:pocket_tavern/ext/skill_pack.dart';
 import 'package:pocket_tavern/ext/theme_pack.dart';
 import 'package:pocket_tavern/llm/model_source.dart';
 import 'package:pocket_tavern/llm/providers.dart';
+import 'package:pocket_tavern/plugins/host.dart';
+import 'package:pocket_tavern/plugins/store.dart';
 import 'package:pocket_tavern/prompts/action_cards_prompt.dart';
 import 'package:pocket_tavern/prompts/context_blocks.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -111,6 +113,7 @@ Future<_Fixture> _fixture({bool direct = true, DateTime Function()? clock}) asyn
   addTearDown(() => dir.delete(recursive: true));
   final memory = SqliteMemoryStore(sqlite3.openInMemory());
   addTearDown(memory.close);
+  final pluginStore = await PluginStore.open('${dir.path}/plugins');
   final chat = Chat(id: 'chat');
   final source = _Source();
   final container = ProviderContainer(
@@ -122,6 +125,7 @@ Future<_Fixture> _fixture({bool direct = true, DateTime Function()? clock}) asyn
       characterFileProvider.overrideWithValue(CharacterFile(dir)),
       skillStoreProvider.overrideWithValue(SkillStore(Directory('${dir.path}/skills'), {})),
       themeStoreProvider.overrideWithValue(ThemeStore(Directory('${dir.path}/themes'), {})),
+      pluginStoreProvider.overrideWithValue(pluginStore),
       modelSourceProvider.overrideWithValue(source),
       keyProfilesWriterProvider.overrideWithValue((_) async {}),
       if (clock != null) promptClockProvider.overrideWithValue(clock),
@@ -130,6 +134,7 @@ Future<_Fixture> _fixture({bool direct = true, DateTime Function()? clock}) asyn
   addTearDown(container.dispose);
   container.read(currentChatProvider.notifier).open(chat.id);
   await container.read(nativeMemoryStoreProvider.future);
+  await container.read(pluginHostProvider.notifier).ready;
   await Future<void>.delayed(Duration.zero);
   return _Fixture(container, chat, source, memory);
 }
@@ -425,7 +430,24 @@ void main() {
         await f.undoLast();
       }
     }
-    expect(agentActions, hasLength(37));
+
+    const runtimeId = 'mini-runtime';
+    final runtimeCard = <String, Object?>{
+      'manifest': {'api': 2, 'id': runtimeId, 'name': '最小运行时插件', 'version': '1.0.0'},
+    };
+    await f.run('plugin', 'install', runtimeCard);
+    expect(f.container.read(pluginHostProvider).plugins.containsKey(runtimeId), isTrue);
+    await f.undoLast();
+    expect(f.container.read(pluginHostProvider).plugins.containsKey(runtimeId), isFalse);
+
+    await f.run('plugin', 'install', runtimeCard);
+    expect(f.container.read(pluginHostProvider).plugins.containsKey(runtimeId), isTrue);
+    await f.run('plugin', 'uninstall', {'id': runtimeId});
+    expect(f.container.read(pluginHostProvider).plugins.containsKey(runtimeId), isFalse);
+    await f.undoLast();
+    expect(f.container.read(pluginHostProvider).plugins.containsKey(runtimeId), isTrue);
+
+    expect(agentActions, hasLength(39));
   });
 
   test('记忆四个范围都能增改删，档案跨问问与陪聊', () async {

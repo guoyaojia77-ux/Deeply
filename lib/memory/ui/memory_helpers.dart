@@ -12,6 +12,7 @@ import '../../data/chat_store.dart';
 import '../../data/models.dart';
 import '../../kernel/api.dart';
 import '../../kernel/kernel.dart';
+import '../../kernel/slots.dart';
 
 /// 记忆中心四个标签。
 enum MemoryTab {
@@ -364,29 +365,37 @@ class MemoryFilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Tok.of(context);
-    return Pressable(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: t.motion ? const Duration(milliseconds: 180) : Duration.zero,
-        height: Tok.chipHeight,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? t.accent : t.chipFill,
-          borderRadius: BorderRadius.circular(Tok.chipRadius),
-          boxShadow: t.selectionGlow(selected),
-        ),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: Tok.captionSize,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            color: selected ? t.onAccent : t.label2,
+    return StyleBuilder(
+      component: StyleComponent.chip,
+      builder: (context, style) {
+        final fg = style?.fg ?? (selected ? t.onAccent : t.label2);
+        return Pressable(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: t.motion ? const Duration(milliseconds: 180) : Duration.zero,
+            height: Tok.chipHeight,
+            padding: style?.padding ?? const EdgeInsets.symmetric(horizontal: 14),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: style?.bg ?? (selected ? t.accent : t.chipFill),
+              borderRadius: style?.radius ?? BorderRadius.circular(Tok.chipRadius),
+              border: style != null && style.hasBorder ? style.border : null,
+              boxShadow: style != null && style.hasShadow ? style.shadow : t.selectionGlow(selected),
+              image: style?.image,
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: Tok.captionSize,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: fg,
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

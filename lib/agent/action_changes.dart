@@ -17,6 +17,9 @@ import '../kernel/kernel.dart';
 import '../kernel/memory_api.dart';
 import '../memory/v3/codec.dart' as mem;
 import '../memory/v3/consolidate.dart';
+import '../plugins/host.dart';
+import '../plugins/manifest.dart';
+import '../plugins/store.dart';
 import 'action_settings.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -192,6 +195,7 @@ class ActionChanges {
       'chat' => chats.byId(id)?.toJson(),
       'chatField' => chat == null ? null : _readChatField(chat, field),
       'theme' => _themeManifest(id),
+      'runtimePlugin' => _readRuntimePlugin(id),
       'keyProfile' => _publicProfile(id),
       'activeKey' => ref.read(keyProfilesProvider).active,
       'modelSource' => ref.read(endpointProvider).modelSource.name,
@@ -270,6 +274,8 @@ class ActionChanges {
           await store.importZip(Uint8List.fromList(zip));
         }
         ref.read(themesProvider.notifier).refresh();
+      case 'runtimePlugin':
+        await _writeRuntimePlugin(id, value);
       case 'keyProfile':
         final existing = ref.read(keyProfilesProvider).profiles.where((p) => p.id == id).firstOrNull;
         if (value == null) {
@@ -291,6 +297,68 @@ class ActionChanges {
     final store = ref.read(themeStoreProvider);
     if (!store.packs.containsKey(id)) return null;
     return jsonDecode(File('${store.dir.path}/$id/theme.json').readAsStringSync()) as Json;
+  }
+
+  Json? _readRuntimePlugin(String id) {
+    final InstalledPlugin? plugin;
+    try {
+      plugin = ref.read(pluginHostProvider).plugins[id];
+    } catch (_) {
+      return null;
+    }
+    if (plugin == null) return null;
+    final dir = Directory(plugin.dir);
+    if (!dir.existsSync()) return null;
+    final files = <String, String>{};
+    final rootPath = dir.path.replaceAll('\\', '/');
+    final entries = dir.listSync(recursive: true).whereType<File>().toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+    for (final file in entries) {
+      final norm = file.path.replaceAll('\\', '/');
+      if (!norm.startsWith('$rootPath/')) continue;
+      final rel = safePath(norm.substring(rootPath.length + 1));
+      if (rel == null) continue;
+      files[rel] = base64Encode(file.readAsBytesSync());
+    }
+    return {
+      'id': plugin.id,
+      'enabled': plugin.enabled,
+      'granted': plugin.granted,
+      'files': files,
+    };
+  }
+
+  Future<void> _writeRuntimePlugin(String id, Object? value) async {
+    final host = ref.read(pluginHostProvider.notifier);
+    if (value == null) {
+      await host.remove(id);
+      return;
+    }
+    if (value is! Map) throw const FormatException('插件快照格式有误');
+    final snap = Map<String, dynamic>.from(value);
+    final enabled = snap['enabled'] != false;
+    final rawFiles = snap['files'];
+    if (rawFiles is! Map || rawFiles['plugin.json'] is! String) {
+      throw const FormatException('插件包缺少 plugin.json');
+    }
+    final existing = _readRuntimePlugin(id);
+    if (existing != null && sameActionValue(existing['files'], rawFiles)) {
+      await host.setEnabled(id, enabled);
+      return;
+    }
+    final files = <String, Uint8List>{};
+    for (final entry in rawFiles.entries) {
+      final rel = safePath('${entry.key}');
+      if (rel == null || entry.value is! String) {
+        throw FormatException('插件文件路径不合法：${entry.key}');
+      }
+      files[rel] = Uint8List.fromList(base64Decode(entry.value as String));
+    }
+    final manifestJson = jsonDecode(utf8.decode(files['plugin.json']!));
+    if (manifestJson is! Map<String, dynamic>) throw const FormatException('plugin.json 格式有误');
+    final manifest = PluginManifest.parse(manifestJson);
+    await host.install(PluginPackage(manifest, files));
+    if (!enabled) await host.setEnabled(manifest.id, false);
   }
 
   Json? _publicProfile(String id) =>

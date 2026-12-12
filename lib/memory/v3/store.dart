@@ -11,7 +11,7 @@ import 'messages.dart';
 import 'terms.dart';
 
 typedef _Edit = ({String table, String id, Json? before, Json? after, int group});
-const _tables = ['records', 'episodes', 'profiles', 'libraries', 'cursors', 'commits', 'quarantine', 'chat_scopes', 'metadata', 'action_receipts', 'episode_sources'];
+const _tables = ['records', 'episodes', 'profiles', 'libraries', 'cursors', 'commits', 'quarantine', 'chat_scopes', 'metadata', 'action_receipts', 'episode_sources', 'attachments'];
 const _fts = {'records': 'fts_records', 'episodes': 'fts_episodes', 'messages': 'fts_messages'};
 
 class SqliteMemoryStore extends MemoryStore implements MemoryActionJournal {
@@ -219,6 +219,110 @@ class SqliteMemoryStore extends MemoryStore implements MemoryActionJournal {
   @override
   Future<Json?> receipt(String receiptKey) async => _get('action_receipts', receiptKey, (j) => j);
 
+  /// 档案整篇改写（ProfileOp）只换「概要」分支，其他分支保留，不会一存就把分支树压平。
+  Json _profileWithOverview(Profile? current, String scope, String text, int version, String origin) {
+    final branches = <MemoryBranch>[];
+    if (text.trim().isNotEmpty) {
+      branches.add(MemoryBranch(id: MemoryBranch.overviewId, name: '概要', summary: _branchSummary(text),
+        text: text, pinned: true, order: 0));
+      branches.addAll((current?.branches ?? const <MemoryBranch>[])
+          .where((branch) => branch.id != MemoryBranch.overviewId));
+    }
+    return Profile(scope: scope, branches: branches, version: version, updatedAt: DateTime.now(), origin: origin).toJson();
+  }
+
+  static String _branchSummary(String text) {
+    final line = text.trim().split('\n').first.trim();
+    final runes = line.runes.toList();
+    return runes.length <= 40 ? line : String.fromCharCodes(runes.take(40));
+  }
+
+  static List<MemoryBranchVersion> _pushHistory(MemoryBranch branch, MemoryBranchVersion entry) {
+    final history = [...branch.history, entry];
+    return history.length <= 50 ? history : history.sublist(history.length - 50);
+  }
+
+  List<MemoryBranch> _applyBranch(List<MemoryBranch> branches, BranchOp op) {
+    MemoryBranch? find() {
+      final ref = (op.branch ?? '').trim();
+      if (ref.isEmpty) return null;
+      for (final branch in branches) {
+        if (!branch.archived && (branch.id == ref || branch.name == ref)) return branch;
+      }
+      return null;
+    }
+
+    final now = DateTime.now();
+    switch (op.action) {
+      case 'add':
+        final name = (op.name ?? op.branch ?? '').trim();
+        if (name.isEmpty) throw const FormatException('分支没有名字');
+        if (branches.any((branch) => !branch.archived && (branch.name == name ||
+            (op.branch?.trim().isNotEmpty == true && branch.id == op.branch!.trim())))) {
+          throw const FormatException('分支已存在');
+        }
+        final custom = op.branch?.trim() ?? '';
+        final order = op.order ?? (branches.isEmpty ? 0 : branches.map((b) => b.order).reduce((a, b) => a > b ? a : b) + 1);
+        branches.add(MemoryBranch(
+          id: custom.isNotEmpty && !branches.any((branch) => branch.id == custom) ? custom : newId(),
+          name: name,
+          summary: (op.summary ?? '').trim().isEmpty ? _branchSummary(op.text ?? '') : op.summary!.trim(),
+          text: op.text ?? '',
+          pinned: op.pinned ?? false,
+          order: order,
+        ));
+        return branches;
+      case 'edit':
+      case 'rename':
+        final target = find();
+        if (target == null) throw const FormatException('找不到分支');
+        final name = (op.name ?? target.name).trim();
+        if (name.isEmpty) throw const FormatException('分支没有名字');
+        if (branches.any((branch) => branch.id != target.id && !branch.archived && branch.name == name)) {
+          throw const FormatException('分支重名');
+        }
+        branches[branches.indexOf(target)] = target.copyWith(
+          name: name,
+          summary: op.summary ?? target.summary,
+          text: op.text ?? target.text,
+          pinned: op.pinned ?? target.pinned,
+          order: op.order ?? target.order,
+          history: _pushHistory(target, MemoryBranchVersion(name: target.name, summary: target.summary,
+            text: target.text, at: now, origin: op.action)),
+        );
+        return branches;
+      case 'archive':
+        final target = find();
+        if (target == null) throw const FormatException('找不到分支');
+        if (target.id == MemoryBranch.overviewId || target.pinned) throw const FormatException('常驻分支不能归档');
+        branches[branches.indexOf(target)] = target.copyWith(archived: true,
+          history: _pushHistory(target, MemoryBranchVersion(name: target.name, summary: target.summary,
+            text: target.text, at: now, origin: 'archive')));
+        return branches;
+    }
+    throw const FormatException('未知分支操作');
+  }
+
+  @override
+  Future<String> putAttachment(List<int> bytes, {required String name, required String mime, String description = ''}) async {
+    final id = newId();
+    _transaction(() => _put('attachments', id, {'name': name, 'mime': mime, 'description': description,
+      'bytes': base64Encode(bytes)}));
+    return id;
+  }
+
+  @override
+  Future<List<int>?> attachmentBytes(String id) async {
+    final row = _get('attachments', id, (j) => j);
+    final encoded = row?['bytes'];
+    if (encoded is! String) return null;
+    try {
+      return base64Decode(encoded);
+    } on FormatException {
+      return null;
+    }
+  }
+
   @override
   Future<CommitResult> commitAction(String id, List<MemoryOp> ops, {Library? library,
       String? archiveLibraryId, String? chatId, List<String>? libraryIds}) async {
@@ -272,7 +376,7 @@ class SqliteMemoryStore extends MemoryStore implements MemoryActionJournal {
     }
 
     String saveRecord(String scope, String kind, String? title, String text, int importance,
-        List<MemSource> sources, {MemoryRecord? previous, bool? pinned}) {
+        List<MemSource> sources, {MemoryRecord? previous, bool? pinned, List<MemAttachment>? attachments}) {
       if (!validScope(scope) || !MemKind.all.contains(kind) || text.trim().isEmpty ||
           importance < 0 || importance > 3) {
         throw const FormatException('记忆字段无效');
@@ -286,7 +390,8 @@ class SqliteMemoryStore extends MemoryStore implements MemoryActionJournal {
       }
       final id = newId();
       final record = MemoryRecord(id: id, scope: scope, kind: kind, title: title, text: text, sources: sources,
-        importance: importance, pinned: pinned ?? previous?.pinned ?? false, supersedes: previous?.id, createdAt: now, origin: origin);
+        importance: importance, pinned: pinned ?? previous?.pinned ?? false, supersedes: previous?.id, createdAt: now, origin: origin,
+        attachments: attachments ?? previous?.attachments ?? const []);
       edit('records', id, record.toJson());
       scopes.add(scope);
       return id;
@@ -328,12 +433,14 @@ class SqliteMemoryStore extends MemoryStore implements MemoryActionJournal {
         try {
           switch (op) {
             case AddOp():
-              applied.add(saveRecord(op.scope, op.kind, op.title, op.text, op.importance, op.sources));
+              applied.add(saveRecord(op.scope, op.kind, op.title, op.text, op.importance, op.sources,
+                attachments: op.attachments));
             case UpdateOp():
               final old = target(op.target);
               if (op.pinned != null && origin != 'user') throw const FormatException('只有用户可以置顶记忆');
               applied.add(saveRecord(old.scope, op.kind ?? old.kind, op.title ?? old.title, op.text ?? old.text,
-                op.importance ?? old.importance, [...old.sources, ...op.sources], previous: old, pinned: op.pinned));
+                op.importance ?? old.importance, [...old.sources, ...op.sources], previous: old, pinned: op.pinned,
+                attachments: op.attachments));
               archive(old);
             case MergeOp():
               final ids = op.targets.toSet();
@@ -343,7 +450,8 @@ class SqliteMemoryStore extends MemoryStore implements MemoryActionJournal {
               if (cards.any((card) => card.scope != first.scope || card.pinned)) throw const FormatException('不能合并这些记忆');
               final importance = cards.map((card) => card.importance).reduce((a, b) => a > b ? a : b);
               applied.add(saveRecord(first.scope, op.kind, op.title ?? first.title, op.text,
-                importance, [for (final card in cards) ...card.sources], previous: first));
+                importance, [for (final card in cards) ...card.sources], previous: first,
+                attachments: [for (final card in cards) ...card.attachments]));
               for (final card in cards) {
                 archive(card);
               }
@@ -354,13 +462,29 @@ class SqliteMemoryStore extends MemoryStore implements MemoryActionJournal {
               applied.add(old.id);
             case ProfileOp():
               final current = _profile(op.scope);
-              if (!validScope(op.scope) || !const {'user', 'character'}.contains(MemScope.kindOf(op.scope)) ||
+              if (!validScope(op.scope) || !const {'user', 'character', 'library'}.contains(MemScope.kindOf(op.scope)) ||
                   op.basedOnVersion != (current?.version ?? 0)) {
                 throw const FormatException('档案版本或范围无效');
               }
               final version = op.basedOnVersion + 1;
               final id = '${op.scope}:$version';
-              edit('profiles', id, Profile(scope: op.scope, text: op.text, version: version, updatedAt: now, origin: origin).toJson());
+              edit('profiles', id, _profileWithOverview(current, op.scope, op.text, version, origin));
+              scopes.add(op.scope);
+              applied.add(id);
+            case BranchOp():
+              final current = _profile(op.scope);
+              if (!validScope(op.scope) || !const {'user', 'character', 'library'}.contains(MemScope.kindOf(op.scope)) ||
+                  op.basedOnVersion != (current?.version ?? 0)) {
+                throw const FormatException('档案版本或范围无效');
+              }
+              if (op.pinned != null && origin != 'user') {
+                throw const FormatException('只有用户可以调整常驻分支');
+              }
+              final version = op.basedOnVersion + 1;
+              final id = '${op.scope}:$version';
+              edit('profiles', id, Profile(scope: op.scope,
+                branches: _applyBranch(List.of(current?.branches ?? const <MemoryBranch>[]), op),
+                version: version, updatedAt: now, origin: origin).toJson());
               scopes.add(op.scope);
               applied.add(id);
             case EpisodeOp():
@@ -452,8 +576,8 @@ class SqliteMemoryStore extends MemoryStore implements MemoryActionJournal {
           final removed = decodeProfile(object(after));
           final prior = _profiles(removed.scope).where((p) => p.version < removed.version).firstOrNull;
           final version = removed.version + 1;
-          _put('profiles', '${removed.scope}:$version', Profile(scope: removed.scope, text: prior?.text ?? '',
-            version: version, updatedAt: DateTime.now(), origin: 'undo').toJson());
+          _put('profiles', '${removed.scope}:$version', Profile(scope: removed.scope,
+            branches: prior?.branches ?? const [], version: version, updatedAt: DateTime.now(), origin: 'undo').toJson());
         } else {
           _put(table, id, before == null ? null : object(before));
         }
@@ -644,7 +768,7 @@ class SqliteMemoryStore extends MemoryStore implements MemoryActionJournal {
             final current = _profile(imported.scope);
             if (current != null && current.text != imported.text) {
               final version = current.version + 1;
-              final next = Profile(scope: imported.scope, text: imported.text, version: version,
+              final next = Profile(scope: imported.scope, branches: imported.branches, version: version,
                 updatedAt: DateTime.now(), origin: 'migrate');
               _put('profiles', '${imported.scope}:$version', next.toJson());
             }

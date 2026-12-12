@@ -7,9 +7,11 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pocket_tavern/core/settings.dart';
 import 'package:pocket_tavern/ext/theme_pack.dart';
 import 'package:pocket_tavern/plugins/host.dart';
 import 'package:pocket_tavern/plugins/store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Uint8List _zipDir(String path) {
   final root = Directory(path);
@@ -26,7 +28,13 @@ void main() {
   test('便签本：消息菜单命令存进私有存储，面板接口能换主题', () async {
     final tmp = await Directory.systemTemp.createTemp('notes');
     final store = await PluginStore.open(tmp.path);
-    final c = ProviderContainer(overrides: [pluginStoreProvider.overrideWithValue(store)]);
+    // 换主题前宿主要记下用户原来的外观（停用时还原），所以要有设置存储，和真机一致。
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final c = ProviderContainer(overrides: [
+      prefsProvider.overrideWithValue(prefs),
+      pluginStoreProvider.overrideWithValue(store),
+    ]);
     final host = c.read(pluginHostProvider.notifier);
     c.read(pluginHostProvider);
     final pkg = readPluginPackage(_zipDir('plugins/notes'));

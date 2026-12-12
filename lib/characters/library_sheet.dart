@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_controller.dart';
 import '../chat/message_view.dart' show showMenuSheet;
+import '../core/page_backdrop.dart';
 import '../core/sheet.dart';
 import '../core/swipe_actions.dart';
 import '../core/tokens.dart';
@@ -20,6 +21,26 @@ import 'persona_sheet.dart';
 
 /// 「演故事」：角色库。点角色继续故事；右边的笔改设定。
 Future<void> showLibrarySheet(BuildContext context) => showAppSheet(context, (ctx, scroll) => _Library(scroll: scroll));
+
+/// 作为外壳页面直接嵌入的角色库视图（不弹出、不 pop 顶层路由）。
+class CharacterLibraryPage extends StatelessWidget {
+  const CharacterLibraryPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tok.of(context);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Positioned.fill(child: PageBackdrop(tokens: t)),
+        const SafeArea(
+          bottom: false,
+          child: _Library(embedded: true),
+        ),
+      ],
+    );
+  }
+}
 
 Future<Character> saveImportedCard(WidgetRef ref, Uint8List bytes, String name) async {
   final r = parseCard(bytes, name);
@@ -47,8 +68,9 @@ Future<Character?> importCard(BuildContext context, WidgetRef ref) async {
 }
 
 class _Library extends ConsumerWidget {
-  const _Library({required this.scroll});
-  final ScrollController scroll;
+  const _Library({this.scroll, this.embedded = false});
+  final ScrollController? scroll;
+  final bool embedded;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -59,7 +81,7 @@ class _Library extends ConsumerWidget {
 
     void open(Character ch, {bool newStory = false}) {
       final gen = ref.read(genProvider.notifier);
-      Navigator.pop(context);
+      if (!embedded) Navigator.pop(context);
       if (newStory) {
         gen.startRp(ch);
       } else {
@@ -81,7 +103,7 @@ class _Library extends ConsumerWidget {
 
     return ListView(
       controller: scroll,
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+      padding: EdgeInsets.fromLTRB(20, embedded ? 8 : 0, 20, embedded ? 112 : 32),
       children: [
         SheetHeader(
           horizontalPadding: 0,
@@ -101,7 +123,7 @@ class _Library extends ConsumerWidget {
               title: '和 AI 聊着建角色',
               subtitle: '说大白话就行，它帮你写好',
               onTap: () {
-                Navigator.pop(context);
+                if (!embedded) Navigator.pop(context);
                 ref.read(genProvider.notifier).startSkill(charWizard);
               },
             ),

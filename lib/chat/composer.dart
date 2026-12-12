@@ -19,6 +19,7 @@ import '../ext/incoming.dart' show detectIncomingKind, importPackFile, incomingK
 import '../ext/pack_files.dart' show ExtError;
 import '../ext/skill_pack.dart';
 import '../kernel/api.dart';
+import '../kernel/icons.dart';
 import '../kernel/slots.dart';
 import '../llm/model_source.dart';
 import '../plugins/host.dart';
@@ -352,8 +353,7 @@ class ComposerState extends ConsumerState<Composer> with WidgetsBindingObserver 
             SheetListRow(title: label, subtitle: sub, icon: icon, chevron: false, onTap: () => Navigator.pop(ctx, id));
         return SafeArea(
           minimum: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-          child: SheetSurface(
-            inset: true,
+          child: MenuSurface(
             // 插件多了可以滚动
             child: SingleChildScrollView(
               child: Column(
@@ -510,13 +510,20 @@ class ComposerState extends ConsumerState<Composer> with WidgetsBindingObserver 
           ),
         );
 
-        final attachment = CircleBtn(icon: Icons.attach_file_rounded, size: 46, tooltip: '图片、拍照和更多', onTap: _plusMenu);
+        final attachment = CircleBtn(
+          icon: Icons.attach_file_rounded,
+          iconKey: AppIconKey.chatAttach,
+          size: 46,
+          tooltip: '图片、拍照和更多',
+          onTap: _plusMenu,
+        );
 
         final Widget action;
         if (busy) {
           action = CircleBtn(
             key: const ValueKey('stop'),
             icon: Icons.stop_rounded,
+            iconKey: AppIconKey.chatStop,
             size: 46,
             filled: true,
             tooltip: '停止',
@@ -528,6 +535,7 @@ class ComposerState extends ConsumerState<Composer> with WidgetsBindingObserver 
           action = CircleBtn(
             key: const ValueKey('send'),
             icon: Icons.arrow_upward_rounded,
+            iconKey: AppIconKey.chatSend,
             size: 46,
             filled: true,
             tooltip: '发送',

@@ -77,6 +77,8 @@ class Backup {
       throw const FormatException('记忆存储暂不可用');
     }
     if (memory != null) {
+      // memory.db 这一个包就是整个记忆库：档案分支树、记忆卡、章节、游标，
+      // 以及图片记忆的附件字节（attachments 表）。导出 / 恢复都走这一条，不另开文件。
       final bytes = await memory.export();
       a.addFile(ArchiveFile('memory.db', bytes.length, bytes));
     }

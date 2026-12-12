@@ -384,6 +384,31 @@ var __deeplyBoot = (function () {
           contribute: function (slot, fn, opt) { return disposable('slot', Object.assign({}, opt, {slot: slot, name: opt && opt.id}), fn); },
           refresh: function (slot, opt) { return host('slots.refresh', {slot: slot, id: opt && opt.id}); },
         }),
+        pages: Object.freeze({
+          register: function (spec, fn) {
+            spec = spec || {};
+            var renderFn = typeof fn === 'function' ? fn : (typeof spec.render === 'function' ? spec.render : (typeof spec.fn === 'function' ? spec.fn : (typeof spec.node === 'function' ? spec.node : null)));
+            var staticNode = renderFn ? null : (spec.node || null);
+            return disposable('page', {
+              pageId: spec.id,
+              title: spec.title,
+              icon: spec.icon,
+              order: spec.order,
+              node: staticNode,
+              dynamic: !!renderFn,
+            }, renderFn);
+          },
+          remove: function (pageId) { return disposable('pageRemove', {pageId: pageId}); },
+          refresh: function (pageId) { return host('pages.refresh', {pageId: pageId === undefined ? null : pageId}); },
+          list: function () { return host('pages.list', {}); },
+        }),
+        shell: Object.freeze({
+          setHome: function (pageId, opt) { return host('shell.setHome', {pageId: pageId, priority: opt && opt.priority}); },
+          setNav: function (nav) { return host('shell.setNav', {nav: nav}); },
+          openPage: function (pageId, params) { return host('shell.openPage', {pageId: pageId, params: params === undefined ? null : params}); },
+          action: function (name, data) { return host('shell.action', {action: name, data: data === undefined ? null : data}); },
+          current: function () { return host('shell.current', {}); },
+        }),
         render: Object.freeze({
           refresh: function (messageId) { return host('render.refresh', {messageId: messageId}); },
           register: function (opt, fn) {
@@ -400,7 +425,7 @@ var __deeplyBoot = (function () {
             addEntry: ['id', 'entry'], removeEntry: ['id', 'entryId'],
             attach: ['chatId', 'id'], detach: ['chatId', 'id'],
           }),
-          chats: dataGroup('chats', {list: [], get: ['id']}),
+          chats: dataGroup('chats', {list: ['options'], get: ['id'], stats: ['options']}),
         }),
       } : {}),
       plugin: Object.freeze(plugin),
@@ -473,6 +498,7 @@ var __deeplyBoot = (function () {
           closeSheet: function (result) { return host('ui.closeSheet', {result: result}); },
           confirm: function (text) { return host('ui.confirm', {text: text}); },
           copy: function (text) { return host('ui.copy', {text: text}); },
+          effect: function (spec) { return host('ui.effect', spec && typeof spec === 'object' ? spec : {}); },
         } : {}),
         toast: function (text) { return host('ui.toast', { text: String(text) }); },
         progress: function (text) { return host('ui.progress', { text: String(text) }); },
@@ -485,9 +511,18 @@ var __deeplyBoot = (function () {
           get: function () { return host('appearance.get', {}); },
           setTokens: function (value) { return host('appearance.setTokens', {value: value}); },
           setComponentStyle: function (component, style) { return host('appearance.setComponentStyle', {component: component, style: style}); },
+          loadFont: function (family, path) { return host('appearance.loadFont', {family: String(family), path: String(path)}); },
+          setIcons: function (icons) { return host('appearance.setIcons', {icons: icons}); },
+          getIcons: function () { return host('appearance.getIcons', {}); },
         } : {}),
         applyTheme: function (theme) { return host('appearance.applyTheme', { theme: theme }); },
       }),
+      ...(v2 ? {
+        pets: Object.freeze({
+          register: function (dir) { return host('pets.register', {dir: String(dir)}); },
+          use: function (id) { return host('pets.use', {id: String(id)}); },
+        }),
+      } : {}),
     });
   };
 })();

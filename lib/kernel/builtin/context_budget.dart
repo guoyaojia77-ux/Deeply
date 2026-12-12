@@ -1,4 +1,5 @@
 import '../../chat/context_budget.dart';
+import '../../memory/v3/branches.dart';
 import '../api.dart';
 import 'common.dart';
 
@@ -15,8 +16,9 @@ class DefaultContextBudget extends ContextBudget {
     final covered = messages.indexWhere((m) => m.id == request.coveredThrough);
     var start = (covered + 1).clamp(0, messages.isEmpty ? 0 : messages.length - 1);
     var remaining = request.totalTokens - request.fixedTokens;
+    // 档案的目录 + 常驻分支是必带项（v1.4），先扣掉，预算再紧也不退。
     for (final profile in request.profiles) {
-      remaining -= estimateTokens(profile.text).ceil();
+      remaining -= profileFixedTokens(profile);
     }
     for (final message in messages.skip(start)) {
       remaining -= message.tokens;
@@ -37,11 +39,29 @@ class DefaultContextBudget extends ContextBudget {
       episodes.add(episode.id);
       remaining -= cost;
     }
+    // 非常驻分支：点名的无条件给全文，其余按相关度在额度里挑；挑不中就只剩目录摘要。
+    final branchIds = <String>[];
+    final asked = request.requestedBranches;
+    final picks = <({MemoryBranch branch, bool asked})>[];
+    for (final profile in request.profiles) {
+      for (final branch in rankedBranches(profile, focus: request.focusText, requested: asked)) {
+        picks.add((branch: branch, asked: asked.contains(branch.id) || asked.contains(branch.name)));
+      }
+    }
+    var branchBudget = remaining <= 0 ? 0 : memoryHitBudget(remaining);
+    for (final pick in picks) {
+      final cost = branchTokens(pick.branch);
+      if (!pick.asked && cost > branchBudget) continue;
+      branchIds.add(pick.branch.id);
+      branchBudget -= cost;
+      remaining -= cost;
+    }
     while (start > 0 && messages[start - 1].tokens <= remaining) {
       remaining -= messages[--start].tokens;
     }
     return ContextPlan(rawFrom: messages.isEmpty ? '' : messages[start].id,
-      episodeIds: episodes.reversed.toList(), hitIds: hits, profileScopes: request.profiles.map((p) => p.scope).toList());
+      episodeIds: episodes.reversed.toList(), hitIds: hits, profileScopes: request.profiles.map((p) => p.scope).toList(),
+      branchIds: branchIds);
   }
 }
 

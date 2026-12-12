@@ -568,8 +568,7 @@ Future<String?> showMenuSheet(BuildContext context, List<(IconData, String, Stri
     sheetAnimationStyle: Tok.of(context).motion ? null : AnimationStyle.noAnimation,
     builder: (ctx) => SafeArea(
       minimum: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-      child: SheetSurface(
-        inset: true,
+      child: MenuSurface(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Column(
@@ -614,8 +613,7 @@ Future<void> showMsgMenu(
     sheetAnimationStyle: t.motion ? null : AnimationStyle.noAnimation,
     builder: (ctx) => SafeArea(
       minimum: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-      child: SheetSurface(
-        inset: true,
+      child: MenuSurface(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Column(

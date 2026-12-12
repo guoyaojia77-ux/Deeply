@@ -15,6 +15,7 @@ import '../core/sheet.dart';
 import '../settings/entry_rows.dart';
 import '../core/tokens.dart';
 import '../core/widgets.dart';
+import '../kernel/slots.dart';
 import '../settings/settings_sheet.dart';
 import 'image_models.dart';
 import 'image_store.dart';
@@ -676,17 +677,29 @@ class _ImageStudioScreenState extends ConsumerState<ImageStudioScreen> {
 
   Widget _label(Tok t, String text) => Text(text, style: t.sectionLabelStyle);
 
-  Widget _chip(Tok t, String label, bool selected, {required VoidCallback onTap}) => Semantics(
-    button: true,
-    selected: selected,
-    child: Pressable(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: Tok.chipInset, vertical: 8),
-        decoration: BoxDecoration(color: selected ? t.fill : null, borderRadius: BorderRadius.circular(Tok.chipRadius)),
-        child: Text(label, style: t.rowValueStyle.copyWith(color: selected ? t.label : t.label2)),
-      ),
-    ),
+  Widget _chip(Tok t, String label, bool selected, {required VoidCallback onTap}) => StyleBuilder(
+    component: StyleComponent.chip,
+    builder: (context, style) {
+      final fg = style?.fg ?? (selected ? t.label : t.label2);
+      return Semantics(
+        button: true,
+        selected: selected,
+        child: Pressable(
+          onTap: onTap,
+          child: Container(
+            padding: style?.padding ?? const EdgeInsets.symmetric(horizontal: Tok.chipInset, vertical: 8),
+            decoration: BoxDecoration(
+              color: style?.bg ?? (selected ? t.fill : null),
+              borderRadius: style?.radius ?? BorderRadius.circular(Tok.chipRadius),
+              border: style != null && style.hasBorder ? style.border : null,
+              boxShadow: style != null && style.hasShadow ? style.shadow : null,
+              image: style?.image,
+            ),
+            child: Text(label, style: t.rowValueStyle.copyWith(color: fg)),
+          ),
+        ),
+      );
+    },
   );
 
   /// 按钮上的进度：一张就看秒数，一批就看「已出 3/10」。

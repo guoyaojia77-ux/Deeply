@@ -38,7 +38,7 @@ class KernelImpl implements Kernel {
   final Set<String> _disabled;
   final _entries = <String, _PluginEntry>{};
   final _changes = _KernelChanges();
-  Future<void> _queue = Future.value();
+  Future<void>? _queue;
   bool _disposed = false;
 
   @override
@@ -116,10 +116,16 @@ class KernelImpl implements Kernel {
   }
 
   Future<void> _enqueue(Future<void> Function() action) {
-    final next = _queue.then((_) async {
+    Future<void> run() async {
       if (!_disposed) await action();
+    }
+    final prev = _queue;
+    final next = prev == null ? run() : prev.then((_) => run());
+    late final Future<void> tail;
+    tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {}).whenComplete(() {
+      if (identical(_queue, tail)) _queue = null;
     });
-    _queue = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    _queue = tail;
     return next;
   }
 
@@ -161,6 +167,9 @@ class KernelImpl implements Kernel {
     final changes = slots.changes;
     if (changes is Pinger) changes.ping();
   }
+
+  /// 整个内核在关（App 退出 / 容器销毁）。这时撤插件不等于用户停用它。
+  bool get disposing => _disposed;
 
   void dispose() {
     _disposed = true;

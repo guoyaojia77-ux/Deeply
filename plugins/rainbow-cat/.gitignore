@@ -1,0 +1,6 @@
+__pycache__/
+tools/_pet_backups/
+tools/_pet_backup_original/
+tools/_compare.png
+tools/_preview_pet.png
+tools/_ref_orig.png

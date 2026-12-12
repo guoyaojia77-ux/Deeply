@@ -12,10 +12,13 @@ import '../core/tokens.dart';
 import '../core/widgets.dart';
 import '../data/characters.dart';
 import '../data/chat_store.dart';
+import '../kernel/api.dart';
+import '../kernel/kernel.dart';
 import 'pet_controller.dart';
 import 'pet_pack.dart';
 import 'pet_sheet.dart';
 import 'pet_view.dart';
+import 'petting.dart';
 import 'sisi.dart';
 
 /// 剧情心情 → 动作名（形象包自己没写 moods 时用这套）。
@@ -60,6 +63,8 @@ class _PetLayerState extends ConsumerState<PetLayer> {
   static const _radius = 100.0;
   // 宠物框的大小：默认 80×92，形象包可以用 display.scale 放大（细节多的人形角色要大一点才看得清）
   double _w = 80, _h = 92;
+  final _pets = PettingDetector();
+  String? _petId;
 
   List<_Item> _items() => [
     _Item(Icons.add_comment_outlined, '新对话', () => ref.read(currentChatProvider.notifier).open(null)),
@@ -262,6 +267,23 @@ class _PetLayerState extends ConsumerState<PetLayer> {
                           HapticFeedback.selectionClick();
                           final m = chat?.mode == 'rp' ? chat?.mood : null;
                           ref.read(petProvider.notifier).poke(line: m == null ? null : '心情：$m');
+                          // 「摸一摸」：所有宠物共用一套连点判定。count 从 3 起，之后每点一下继续算。
+                          if (_petId != id) {
+                            _pets.reset();
+                            _petId = id;
+                          }
+                          final count = _pets.tap(DateTime.now().millisecondsSinceEpoch.toDouble());
+                          if (count >= 3) {
+                            final box = context.findRenderObject() as RenderBox?;
+                            final local = Offset(pos.dx + _w / 2, pos.dy + _h / 2);
+                            final center = box != null && box.attached ? box.localToGlobal(local) : local;
+                            ref.read(kernelProvider).events.emit(Ev.petting, {
+                              'petId': id,
+                              'x': center.dx,
+                              'y': center.dy,
+                              'count': count,
+                            });
+                          }
                         },
                         onPanStart: (d) {
                           setState(() {

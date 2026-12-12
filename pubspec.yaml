@@ -79,6 +79,7 @@ flutter:
   assets:
     - assets/vault/
     - assets/asr/
+    - assets/community/
 
   # 首页诗句用的宋体（Noto Serif CJK SC 的子集，SIL OFL 1.1，见 assets/fonts/OFL.txt）
   fonts:

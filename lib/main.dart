@@ -5,7 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'auth/auth_store.dart';
 import 'chat/chat_controller.dart';
 import 'auth/entry_screen.dart';
-import 'chat/chat_screen.dart';
 import 'core/appearance.dart';
 import 'core/config.dart';
 import 'core/light_motion.dart';
@@ -20,8 +19,10 @@ import 'ext/skill_pack.dart';
 import 'ext/theme_pack.dart';
 import 'llm/providers.dart';
 import 'kernel/api.dart';
+import 'kernel/icons.dart';
 import 'kernel/kernel.dart';
 import 'kernel/message_render.dart';
+import 'kernel/shell.dart';
 import 'kernel/slots.dart';
 import 'pets/pet_pack.dart';
 import 'plugins/host.dart';
@@ -46,10 +47,13 @@ Future<void> main() async {
   final (chats, book) = await (file.load(), cfile.load()).wait;
   final slots = SlotRegistry();
   final styles = StyleSheet();
+  final icons = IconRegistry();
   final container = ProviderContainer(
     overrides: [
         slotsProvider.overrideWithValue(slots),
         stylesProvider.overrideWithValue(styles),
+        iconsProvider.overrideWithValue(icons),
+        shellChatActiveProvider.overrideWith((ref) => ref.watch(currentChatProvider) != null),
         kernelPluginsProvider.overrideWith((ref) => ref.watch(kernelProvider)),
         renderersProvider.overrideWith((ref) {
           final caps = ref.watch(kernelProvider).caps;
@@ -167,7 +171,7 @@ class PocketTavern extends ConsumerWidget {
       // 拿钥匙引导可以从设置打开。
       home: PluginUiBridge(
         child: IncomingImports(
-          child: loggedIn ? const ChatScreen() : const EntryScreen(),
+          child: loggedIn ? const AppShellHost() : const EntryScreen(),
         ),
       ),
       );
@@ -197,6 +201,8 @@ ThemeData _pluginTheme(Tok base, double fontSize, Map<String, Object?>? partial)
   final themed = buildTheme(Tok(
     bodySizeOverride: size,
     cardCornerOverride: corner('cardCorner'),
+    pageLabelOverride: values.containsKey('pageLabel') ? color('pageLabel', base.pageLabel) : base.pageLabelOverride,
+    pageLabel2Override: values.containsKey('pageLabel2') ? color('pageLabel2', base.pageLabel2) : base.pageLabel2Override,
     controlCornerOverride: corner('controlCorner'),
     bg: color('bg', base.bg), card: color('card', base.card), label: color('label', base.label),
     label2: color('label2', base.label2), label3: color('label3', base.label3), fill: color('fill', base.fill),
@@ -207,9 +213,19 @@ ThemeData _pluginTheme(Tok base, double fontSize, Map<String, Object?>? partial)
     auroraColors: base.auroraColors, bgImage: base.bgImage, bgDim: base.bgDim, washColors: base.washColors,
     appearance: base.appearance,
   ), fontSize);
-  if (size == null) return themed;
-  return themed.copyWith(textTheme: themed.textTheme.copyWith(
-    bodyLarge: themed.textTheme.bodyLarge?.copyWith(fontSize: size),
-    titleMedium: themed.textTheme.titleMedium?.copyWith(fontSize: size),
-  ));
+  final family = values['fontFamily'] is String ? values['fontFamily'] as String : null;
+  var out = themed;
+  if (size != null) {
+    out = out.copyWith(textTheme: out.textTheme.copyWith(
+      bodyLarge: out.textTheme.bodyLarge?.copyWith(fontSize: size),
+      titleMedium: out.textTheme.titleMedium?.copyWith(fontSize: size),
+    ));
+  }
+  if (family != null) {
+    out = out.copyWith(
+      textTheme: out.textTheme.apply(fontFamily: family),
+      primaryTextTheme: out.primaryTextTheme.apply(fontFamily: family),
+    );
+  }
+  return out;
 }

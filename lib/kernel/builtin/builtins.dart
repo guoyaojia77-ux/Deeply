@@ -18,6 +18,7 @@ import 'memory_recall.dart';
 import 'memory_store.dart';
 import 'models.dart';
 import 'prompt.dart';
+import 'shell.dart';
 
 final promptClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
 
@@ -36,6 +37,8 @@ void registerBuiltins(KernelImpl kernel, Ref ref) {
     memoryCompatPlugin(),
     _nativeWebPlugin(ref),
     _todayPlugin(ref),
+    builtinPagesPlugin(ref),
+    builtinShellPlugin(ref),
     BuiltinPlugin('builtin.markdown', 'Markdown 排版', (k) {
       k.caps.contribute(
         CapKey.renderMessage,

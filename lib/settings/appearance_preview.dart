@@ -6,6 +6,7 @@ import '../core/settings.dart';
 import '../core/surface.dart';
 import '../core/tokens.dart';
 import '../core/widgets.dart';
+import '../kernel/slots.dart';
 
 class PreviewChoice extends StatelessWidget {
   const PreviewChoice({
@@ -264,12 +265,22 @@ class AppearanceSlider extends StatelessWidget {
           ),
           Semantics(
             label: label,
-            child: Slider(
-              value: value,
-              max: max,
-              divisions: max == 1 ? null : max.toInt(),
-              onChanged: onChanged,
-              semanticFormatterCallback: _display,
+            child: StyleBuilder(
+              component: StyleComponent.slider,
+              builder: (context, style) {
+                final slider = Slider(
+                  value: value,
+                  max: max,
+                  divisions: max == 1 ? null : max.toInt(),
+                  onChanged: onChanged,
+                  semanticFormatterCallback: _display,
+                );
+                if (style == null) return slider;
+                return SliderTheme(
+                  data: styledSliderTheme(context, style, SliderTheme.of(context)),
+                  child: slider,
+                );
+              },
             ),
           ),
         ],

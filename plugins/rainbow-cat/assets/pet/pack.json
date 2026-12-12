@@ -1,0 +1,190 @@
+{
+ "schema": 1,
+ "id": "rainbow-cat",
+ "name": "彩虹猫",
+ "author": "Deeply 原创（彩虹猫主题插件）",
+ "license": "原创像素形象，随彩虹猫插件分发",
+ "description": "围着彩虹围巾、拖着彩虹尾巴的像素小猫。",
+ "pixelArt": true,
+ "canvas": {
+  "w": 256,
+  "h": 256
+ },
+ "anchor": {
+  "x": 160.0,
+  "baseline": 192
+ },
+ "perch": {
+  "line": 0.55
+ },
+ "display": {
+  "scale": 1.2
+ },
+ "moods": {
+  "平静": "idle",
+  "开心": "happy",
+  "害羞": "happy",
+  "生气": "error",
+  "难过": "sleeping",
+  "困了": "sleeping",
+  "惊讶": "notification"
+ },
+ "states": {
+  "发呆": "idle",
+  "思考中": "thinking",
+  "回复中": "typing",
+  "回复完成": "happy",
+  "等你回应": "notification",
+  "出错": "error",
+  "睡着": "sleeping",
+  "被戳": "happy"
+ },
+ "animations": {
+  "idle": {
+   "sheet": "idle.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 4,
+   "loop": true,
+   "loopFrom": 0,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 450
+    },
+    {
+     "i": 1,
+     "ms": 450
+    },
+    {
+     "i": 2,
+     "ms": 450
+    },
+    {
+     "i": 3,
+     "ms": 450
+    }
+   ]
+  },
+  "thinking": {
+   "sheet": "thinking.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 3,
+   "loop": true,
+   "loopFrom": 0,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 300
+    },
+    {
+     "i": 1,
+     "ms": 300
+    },
+    {
+     "i": 2,
+     "ms": 300
+    }
+   ]
+  },
+  "typing": {
+   "sheet": "typing.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 4,
+   "loop": true,
+   "loopFrom": 0,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 120
+    },
+    {
+     "i": 1,
+     "ms": 120
+    },
+    {
+     "i": 2,
+     "ms": 120
+    },
+    {
+     "i": 3,
+     "ms": 120
+    }
+   ]
+  },
+  "happy": {
+   "sheet": "happy.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 2,
+   "loop": true,
+   "loopFrom": 0,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 300
+    },
+    {
+     "i": 1,
+     "ms": 300
+    }
+   ]
+  },
+  "sleeping": {
+   "sheet": "sleeping.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 2,
+   "loop": true,
+   "loopFrom": 0,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 900
+    },
+    {
+     "i": 1,
+     "ms": 900
+    }
+   ]
+  },
+  "error": {
+   "sheet": "error.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 2,
+   "loop": true,
+   "loopFrom": 0,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 400
+    },
+    {
+     "i": 1,
+     "ms": 400
+    }
+   ]
+  },
+  "notification": {
+   "sheet": "notification.png",
+   "frameW": 256,
+   "frameH": 256,
+   "cols": 2,
+   "loop": true,
+   "loopFrom": 0,
+   "frames": [
+    {
+     "i": 0,
+     "ms": 260
+    },
+    {
+     "i": 1,
+     "ms": 260
+    }
+   ]
+  }
+ }
+}

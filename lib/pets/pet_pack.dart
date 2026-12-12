@@ -181,12 +181,28 @@ class PetStore {
 
   final _cache = <String, Future<PetPack?>>{};
 
+  /// 插件提供的宠物：id → (名字, 包目录)。插件停用时由宿主撤回。
+  final _provided = <String, ({String name, String dir})>{};
+
+  /// 登记一只插件提供的宠物（目录里是标准宠物包：pack.json + 动画表）。返回撤回函数。
+  void Function() provide(String id, String name, String dir) {
+    _provided[id] = (name: name, dir: dir);
+    _cache.remove(id);
+    return () {
+      _provided.remove(id);
+      _cache.remove(id);
+    };
+  }
+
+  bool isProvided(String id) => _provided.containsKey(id);
+
   Future<List<PetInfo>> list() async {
     final out = <PetInfo>[
       // 思思是默认宠物，排第一
       const PetInfo('sisi', '思思', builtin: true),
       const PetInfo('sisi-white', '白思思', builtin: true),
       for (final e in builtinNames.entries) PetInfo(e.key, e.value, builtin: true),
+      for (final e in _provided.entries) PetInfo(e.key, e.value.name),
     ];
     if (await dir.exists()) {
       await for (final d in dir.list()) {
@@ -219,7 +235,11 @@ class PetStore {
         };
       } else {
         final asset = builtins[id];
-        if (asset != null) {
+        final provided = _provided[id];
+        if (provided != null) {
+          json = await File('${provided.dir}/pack.json').readAsString();
+          read = (f) => File('${provided.dir}/$f').readAsBytes();
+        } else if (asset != null) {
           json = await rootBundle.loadString('$asset/pack.json');
           read = (f) async => (await rootBundle.load('$asset/$f')).buffer.asUint8List();
         } else {

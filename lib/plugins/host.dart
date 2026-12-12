@@ -1,19 +1,22 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data' show BytesBuilder;
+import 'dart:typed_data' show BytesBuilder, ByteData;
 
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
-import 'package:material_ui/material_ui.dart' show BuildContext, FutureBuilder, ListenableBuilder, SizedBox, State,
-    StatefulWidget, ValueKey, Widget;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, FontLoader;
+import 'package:material_ui/material_ui.dart' show BuildContext, Center, CircularProgressIndicator, FutureBuilder, ListenableBuilder, SizedBox, State,
+    StatefulWidget, ThemeMode, ValueKey, Widget;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import '../core/appearance.dart' show Appearance;
 import '../core/config.dart';
 import '../core/sheet.dart';
 import '../core/settings.dart';
+import '../ext/theme_pack.dart' show themeProblems, themeStoreProvider, themesProvider;
+import '../pets/pet_pack.dart';
 import '../core/tokens.dart';
 import '../chat/chat_controller.dart' show currentChatProvider;
 import '../data/characters.dart';
@@ -24,11 +27,14 @@ import '../kernel/builtin/builtins.dart';
 import '../kernel/builtin/common.dart' show memoryChatLibraries, safeChatText, segmentKnowledgeIds, setMemoryChatLibrary;
 import '../kernel/builtin/memory_compat.dart';
 import '../kernel/builtin/models.dart' show PluginModelCatalog, PluginModelInfo;
+import '../kernel/effects.dart';
+import '../kernel/icons.dart';
 import '../kernel/kernel.dart';
 import '../kernel/message_render.dart';
+import '../kernel/shell.dart';
 import '../kernel/ui_schema.dart';
 import '../kernel/ui_sheet.dart';
-import '../kernel/slots.dart' show ExtraSlotId;
+import '../kernel/slots.dart' show ExtraSlotId, Pinger, styleProblems, tokenProblems;
 import '../llm/deepseek_source.dart';
 import '../llm/model_source.dart';
 import '../llm/model_catalog.dart';
@@ -116,8 +122,15 @@ class PluginHost extends Notifier<PluginHostState> {
   /// 改输入框文字（deeply.ui.setInput、命令返回 input）；输入框打开时接上。
   void Function(String text)? inputSink;
 
-  /// 主题相关的宿主动作（导入主题包并换上），由外观层接上。
+  /// 主题包落地方式：默认导入主题库并（apply 时）换上；测试可以换成自己的。
+  /// 以前由界面层在运行时接上，测试环境没人接就报「外观还没就绪」，真机和测试走的不是同一套。
   Future<void> Function(Uint8List themeZip, {required bool apply})? themeSink;
+
+  Future<void> _importThemeZip(Uint8List zip, {required bool apply}) async {
+    final pack = await ref.read(themeStoreProvider).importZip(zip);
+    ref.read(themesProvider.notifier).refresh();
+    if (apply) ref.read(settingsProvider.notifier).update(pack.apply);
+  }
 
   PluginStore get _store => ref.read(pluginStoreProvider);
 
@@ -128,6 +141,7 @@ class PluginHost extends Notifier<PluginHostState> {
         _stopWorker(id);
       }
       _renderChanges.dispose();
+      _pageChanges.dispose();
       unawaited(_ui.close());
     });
     final PluginStore store;
@@ -310,7 +324,8 @@ class PluginHost extends Notifier<PluginHostState> {
   }
 
   Future<void> _registerPlugin(InstalledPlugin p) async {
-    await _kernel.register(_JsPlugin(p, (scope) async {
+    final kernel = _kernel;
+    await kernel.register(_JsPlugin(p, (scope) async {
       if (_store.plugins[p.id]?.needsConsent != false) throw const PluginError('插件权限还没有确认');
       _scopes[p.id] = scope;
       _legacySlots(p, scope);
@@ -320,7 +335,7 @@ class PluginHost extends Notifier<PluginHostState> {
       }
     }), enabled: p.enabled && !p.needsConsent, version: p.manifest.version,
        order: p.manifest.raw['order'] is int ? p.manifest.raw['order'] as int : 0,
-       onRevoke: () => _stopWorker(p.id, plugin: p), saveEnabled: (enabled) async {
+       onRevoke: () => _stopWorker(p.id, plugin: p, shuttingDown: kernel.disposing), saveEnabled: (enabled) async {
       await _store.setEnabled(p.id, enabled);
       if (ref.mounted) _refresh();
     });
@@ -337,10 +352,14 @@ class PluginHost extends Notifier<PluginHostState> {
     };
   }
 
-  void _stopWorker(String id, {InstalledPlugin? plugin}) {
+  /// [shuttingDown]：整个 App 在关，不是用户停用插件。这时不还原用户的选择（宠物、主题）——
+  /// 退出 App 不该改掉用户正在用的外观，而且销毁过程中也不能再改设置。
+  void _stopWorker(String id, {InstalledPlugin? plugin, bool shuttingDown = false}) {
     _scopes.remove(id);
     _starting.remove(id);
     _workers.remove(id)?.kill();
+    // 插件停用：它正在放的全屏特效立即撤掉（不用等动画播完）。
+    EffectPlayer.clearOwner(id);
     _registered.remove(id);
     _registrationIds.remove(id);
     if (plugin != null) {
@@ -354,7 +373,24 @@ class PluginHost extends Notifier<PluginHostState> {
     _sheet.remove(id);
     _slotVersions.removeWhere((key, _) => key.$1 == id);
     _renderVersions.removeWhere((key, _) => key.$1 == id);
+    _pageVersions.removeWhere((key, _) => key.$1 == id);
     _styleDisposers.remove(id);
+    // 插件提供的宠物：先把当前宠物还给用户原来那只，再撤回登记。
+    final petUndos = _petDisposers.remove(id) ?? const <void Function()>[];
+    if (!shuttingDown) {
+      for (final undo in petUndos.reversed) {
+        undo();
+      }
+    }
+    _shellConfigs.remove(id);
+    _shellDisposers.remove(id)?.call();
+    _iconDisposers.remove(id)?.call();
+    // 只有有 appearance 权限的插件才可能换过主题，才可能有要还原的记录。
+    // 关机时什么都不读（销毁中不能用 ref），先判断再取插件信息。
+    if (!shuttingDown && ref.mounted) {
+      final installed = plugin ?? _store.plugins[id];
+      if (installed != null && _allows(installed, 'appearance')) _restoreTheme(id);
+    }
     for (final stop in _providerCalls.remove(id) ?? const <void Function()>{}) {
       stop();
     }
@@ -555,7 +591,9 @@ class PluginHost extends Notifier<PluginHostState> {
     if (!bridgePermissions.containsKey(method)) throw PluginError('不认识的接口 $method');
     if (bridgePermissions[method] case final permission?) _need(p, permission);
 
-    if (p.manifest.api >= 2 && (method.startsWith('data.') || method.startsWith('capabilities.') || method.startsWith('appearance.') && method != 'appearance.applyTheme' ||
+    if (p.manifest.api >= 2 && (method.startsWith('data.') || method.startsWith('capabilities.') ||
+        method.startsWith('shell.') || method.startsWith('pages.') || method.startsWith('pets.') ||
+        method.startsWith('appearance.') && method != 'appearance.applyTheme' ||
         const {'ui.sheet', 'ui.closeSheet', 'ui.confirm', 'ui.copy', 'slots.refresh', 'render.refresh'}.contains(method))) {
       return _callV2(p, method, a);
     }
@@ -625,6 +663,8 @@ class PluginHost extends Notifier<PluginHostState> {
       case 'ui.progress':
         _progress[id]?.call(_clipText('${a['text']}', 60));
         return null;
+      case 'ui.effect':
+        return _effect(p, a);
       case 'ui.toast':
       case 'ui.openPanel':
       case 'ui.openUrl':
@@ -646,6 +686,30 @@ class PluginHost extends Notifier<PluginHostState> {
         return null;
     }
     throw PluginError('不认识的接口 $method');
+  }
+
+  /// `deeply.ui.effect(spec)`：校验字段 → 查图 → 全屏放一段图片粒子特效。
+  Future<Object?> _effect(InstalledPlugin p, Map<String, dynamic> args) async {
+    final raw = args.cast<String, Object?>();
+    final problems = effectProblems(raw);
+    if (problems.isNotEmpty) throw PluginError(problems.join('；'));
+    final spec = EffectSpec.parse(raw);
+    if (!ref.read(settingsProvider).motion) {
+      return <String, Object?>{'played': false, 'reason': '用户关闭了动效'};
+    }
+    final rel = safePath(spec.image)!;
+    final file = File('${p.dir}/$rel');
+    if (!await file.exists()) throw PluginError('特效图片不存在：${spec.image}');
+    final context = _uiContext(p) ?? navigationContext?.call();
+    if (context == null || !context.mounted) throw const PluginError('界面还没准备好');
+    try {
+      await EffectPlayer.play(context, owner: p.id, spec: spec, file: file);
+    } on EffectError catch (error) {
+      throw PluginError(error.message);
+    } catch (error) {
+      throw PluginError('特效没放出来：$error');
+    }
+    return const <String, Object?>{'played': true};
   }
 
   Future<Map<String, Object?>> _fetch(InstalledPlugin p, Map<String, dynamic> a) async {
@@ -885,6 +949,84 @@ class PluginHost extends Notifier<PluginHostState> {
         if (slot is! String || !{...SlotId.all, ExtraSlotId.chatListRow, ExtraSlotId.modelPickerRow}.contains(slot)) return () {};
         final key = name is String ? name : id;
         track('slot.$slot.$key', () => k.slots.contribute(slot, _jsSlot(p, slot, key, order, invoke)));
+      case 'page':
+        if (!_allows(p, 'pages') && !_allows(p, 'shell')) _need(p, 'pages');
+        final pageId = spec['pageId'];
+        if (pageId is! String || !RegExp(r'^[A-Za-z0-9_.\-]{1,64}$').hasMatch(pageId)) return () {};
+        final title = spec['title'] is String && (spec['title'] as String).trim().isNotEmpty
+            ? (spec['title'] as String).trim()
+            : pageId;
+        final icon = spec['icon'] is String && (spec['icon'] as String).trim().isNotEmpty
+            ? (spec['icon'] as String).trim()
+            : null;
+        final isDynamic = spec['dynamic'] == true;
+        final staticNode = spec['node'] is Map ? _map(spec['node']) : null;
+        track('page.$pageId', () => k.caps.contribute<ShellPage>(
+          ShellCap.pages,
+          ShellPage(
+            id: pageId,
+            owner: p.id,
+            title: title,
+            icon: icon,
+            order: order,
+            pluginName: p.manifest.name,
+            pluginDir: p.dir,
+            build: (context, pageCtx) {
+              void handleAction(BuildContext ctx, String actionId, Object? payload) {
+                _sheet[p.id] = ctx;
+                if (ShellAction.all.contains(actionId)) {
+                  unawaited(pageCtx.onAction(actionId, payload));
+                }
+                _uiAction(p, 'page:$pageId', actionId, _actionData(payload, pageCtx.params));
+              }
+
+              if (!isDynamic) {
+                if (staticNode == null || staticNode['type'] is! String) {
+                  return PluginPageErrorView(
+                    pluginName: p.manifest.name,
+                    pluginId: p.id,
+                    error: '插件页面「$pageId」缺少有效的界面节点（type 字段无效或为空）',
+                    onGoBuiltinHome: pageCtx.onFallbackHome,
+                  );
+                }
+                final safe = _safeNode(p, staticNode);
+                return UiNodeView(
+                  node: safe,
+                  baseDir: p.dir,
+                  onAction: (actionId, payload) => handleAction(context, actionId, payload),
+                );
+              }
+              return ListenableBuilder(
+                listenable: _pageChanges,
+                builder: (ctx, _) => _PluginPageNode(
+                  key: ValueKey((p.id, pageId, id)),
+                  pluginName: p.manifest.name,
+                  pluginId: p.id,
+                  pageId: pageId,
+                  revision: _pageVersion(p.id, pageId),
+                  load: () => invoke({'pageId': pageId, 'params': pageCtx.params}),
+                  onFallbackHome: pageCtx.onFallbackHome,
+                  buildNode: (nodeCtx, rawNode) => UiNodeView(
+                    node: _safeNode(p, rawNode),
+                    baseDir: p.dir,
+                    onAction: (actionId, payload) => handleAction(nodeCtx, actionId, payload),
+                  ),
+                ),
+              );
+            },
+          ),
+          owner: p.id,
+          order: order,
+        ));
+      case 'pageRemove':
+        if (!_allows(p, 'pages') && !_allows(p, 'shell')) _need(p, 'pages');
+        final pageId = spec['pageId'];
+        if (pageId is! String || pageId.trim().isEmpty) return () {};
+        track('pageRemove.$pageId', () => k.caps.contribute<ShellPageHide>(
+          ShellCap.hiddenPages,
+          ShellPageHide(pageId: pageId.trim(), owner: p.id),
+          owner: p.id,
+        ));
       case 'render':
         _need(p, 'render');
         final lang = spec['lang'] as String?;
@@ -1094,10 +1236,64 @@ class PluginHost extends Notifier<PluginHostState> {
   final _slotVersions = <(String, String, String?), int>{};
   final _renderVersions = <(String, String), int>{};
   final _renderChanges = _RenderChanges();
+  final _pageVersions = <(String, String?), int>{};
+  final _pageChanges = Pinger();
+  final _shellConfigs = <String, _PluginShellConfig>{};
+  final _shellDisposers = <String, Disposer>{};
+  final _iconDisposers = <String, Disposer>{};
   int _slotVersion(String plugin, String slot, String id) =>
       (_slotVersions[(plugin, slot, null)] ?? 0) + (_slotVersions[(plugin, slot, id)] ?? 0);
+  int _pageVersion(String plugin, String pageId) =>
+      (_pageVersions[(plugin, null)] ?? 0) + (_pageVersions[(plugin, pageId)] ?? 0);
   final _registrationIds = <String, Map<(PluginCallback?, String), Disposer>>{};
   final _styleDisposers = <String, Map<String, Disposer>>{};
+  final _petDisposers = <String, List<void Function()>>{};
+  // 插件换上的主题：记下第一次换之前用户的外观，和最后一次换上的主题 id。
+  // 停用时如果用户还在用插件的主题，就把外观整套还回去（用户中途自己换了别的，就不动）。
+  // 存进本机设置而不是内存：插件每次启动都会重新换主题，App 重启后内存里的记录就成了插件主题本身。
+  String _themeBeforeKey(String id) => 'plugin.themeBefore.$id';
+
+  Map<String, dynamic>? _themeBefore(String id) {
+    final raw = ref.read(prefsProvider).getString(_themeBeforeKey(id));
+    if (raw == null) return null;
+    final j = jsonDecode(raw);
+    return j is Map<String, dynamic> ? j : null;
+  }
+
+  Future<void> _rememberTheme(String id, AppSettings before, String applied) async {
+    final first = _themeBefore(id) ??
+        {
+          'themeId': before.themeId,
+          'finish': before.finish.name,
+          'palette': before.palette.name,
+          'themeMode': before.themeMode.name,
+          'fontSize': before.fontSize,
+          'motion': before.motion,
+          'aurora': before.aurora,
+          'appearance': before.appearance.toJson(),
+        };
+    await ref.read(prefsProvider).setString(_themeBeforeKey(id), jsonEncode({...first, 'applied': applied}));
+  }
+
+  void _restoreTheme(String id) {
+    final j = _themeBefore(id);
+    if (j == null) return;
+    unawaited(ref.read(prefsProvider).remove(_themeBeforeKey(id)));
+    T pick<T extends Enum>(List<T> values, Object? name, T fallback) =>
+        values.where((v) => v.name == name).firstOrNull ?? fallback;
+    ref.read(settingsProvider.notifier).update((s) => s.themeId != j['applied']
+        ? s
+        : s.copyWith(
+            themeId: '${j['themeId'] ?? ''}',
+            finish: pick(Finish.values, j['finish'], s.finish),
+            palette: pick(Palette.values, j['palette'], s.palette),
+            themeMode: pick(ThemeMode.values, j['themeMode'], s.themeMode),
+            fontSize: j['fontSize'] is num ? (j['fontSize'] as num).toDouble() : s.fontSize,
+            motion: j['motion'] is bool ? j['motion'] as bool : s.motion,
+            aurora: j['aurora'] is bool ? j['aurora'] as bool : s.aurora,
+            appearance: Appearance.fromJson(j['appearance']),
+          ));
+  }
 
   SlotContribution _jsSlot(InstalledPlugin p, String slot, String id, int order,
     Future<Object?> Function(Object?) invoke,
@@ -1153,6 +1349,12 @@ class PluginHost extends Notifier<PluginHostState> {
       },
       onAction: (id, payload) {
         _sheet[p.id] = ctx;
+        if (ShellAction.all.contains(id)) {
+          final handler = _kernel.caps.get<ShellActionHandler>(ShellCap.actions);
+          if (handler != null) {
+            unawaited(handler.handle(ctx, id, _map(payload).cast<String, Object?>()));
+          }
+        }
         _uiAction(p, slot, id, _actionData(payload, data));
       },
     ),
@@ -1167,22 +1369,33 @@ class PluginHost extends Notifier<PluginHostState> {
   Map<String, dynamic> _safeNode(InstalledPlugin p, Map<String, dynamic> node, [int depth = 0]) {
     if (node.isEmpty || depth >= 20) return {'type': 'spacer'};
     final props = _map(node['props']);
-    if (const {'image', 'icon', 'webview'}.contains(node['type'])) {
-      for (final key in ['src', 'path', 'url', 'asset', 'name', 'page', 'file']) {
+    final type = node['type'];
+    if (const {'image', 'icon', 'webview', 'background', 'avatar'}.contains(type)) {
+      for (final key in ['src', 'fallbackSrc', 'path', 'url', 'asset', 'name', 'page', 'file']) {
         final value = props[key];
-        if (value is! String) continue;
+        if (value is! String || value.trim().isEmpty) continue;
+        if (type == 'background' && value.trim() == 'wallpaper') continue;
+        if (type == 'avatar' && key == 'name') continue;
         final uri = Uri.tryParse(value);
         if (uri != null && uri.hasScheme) {
-          if (node['type'] == 'webview' || uri.scheme != 'https' || !_allowsNetworkHost(p, uri.host)) {
+          if (type == 'webview' || uri.scheme != 'https' || !_allowsNetworkHost(p, uri.host)) {
+            if (type == 'background' || type == 'avatar') {
+              props.remove(key);
+              continue;
+            }
             return {'type': 'spacer'};
           }
         } else if (safePath(value) != value) {
+          if (type == 'background' || type == 'avatar') {
+            props.remove(key);
+            continue;
+          }
           return {'type': 'spacer'};
         }
       }
     }
     return {
-      'id': node['id'], 'type': node['type'], 'props': props, 'on': _map(node['on']),
+      'id': node['id'], 'type': type, 'props': props, 'on': _map(node['on']),
       'children': [for (final child in _list(node['children']).take(100)) _safeNode(p, _map(child), depth + 1)],
     };
   }
@@ -1282,6 +1495,22 @@ class PluginHost extends Notifier<PluginHostState> {
     final scope = _scopes[p.id];
     if (scope == null) throw const PluginError('插件已关闭');
     switch (method) {
+      case 'pets.register':
+        return _registerPet(p, '${args['dir'] ?? ''}');
+      case 'pets.use':
+        final store = ref.read(petStoreProvider);
+        final known = (await store.list()).any((pet) => pet.id == id);
+        if (!known) throw PluginError('没有这只宠物：$id');
+        final settings = ref.read(settingsProvider.notifier);
+        final previous = ref.read(settingsProvider).petId;
+        if (previous == id) return null;
+        settings.update((s) => s.copyWith(petId: id));
+        _petDisposers.putIfAbsent(p.id, () => []).add(() {
+          if (ref.mounted && ref.read(settingsProvider).petId == id) {
+            ref.read(settingsProvider.notifier).update((s) => s.copyWith(petId: previous));
+          }
+        });
+        return null;
       case 'data.characters.list':
         return [for (final character in ref.read(bookProvider).characters) _characterJson(character)];
       case 'data.characters.get':
@@ -1371,15 +1600,51 @@ class PluginHost extends Notifier<PluginHostState> {
         }
         return null;
       case 'data.chats.list':
-        return [for (final chat in ref.read(chatsProvider))
-          {'id': chat.id, 'title': chat.title, 'mode': chat.mode, 'characterId': chat.characterId},
+        final options = _map(args['options']);
+        final filterChar = options['characterId'] as String?;
+        final offset = (options['offset'] is int ? options['offset'] as int : 0).clamp(0, 100000);
+        final limit = options['limit'] is int ? (options['limit'] as int).clamp(1, 500) : null;
+        final now = ref.read(promptClockProvider)();
+        var chats = ref.read(chatsProvider);
+        if (filterChar != null && filterChar.isNotEmpty) {
+          chats = chats.where((c) => c.characterId == filterChar).toList();
+        }
+        final sliced = limit == null ? chats.skip(offset) : chats.skip(offset).take(limit);
+        return [for (final chat in sliced) _chatSummary(chat, now)];
+      case 'data.chats.stats':
+        final options = _map(args['options']);
+        final filterChar = options['characterId'] as String?;
+        final now = ref.read(promptClockProvider)();
+        final chats = [
+          for (final chat in ref.read(chatsProvider))
+            if (filterChar == null || filterChar.isEmpty || chat.characterId == filterChar) chat,
         ];
+        DateTime? earliest;
+        DateTime? latest;
+        var msgCount = 0;
+        for (final chat in chats) {
+          msgCount += chat.messages.length;
+          for (final m in chat.messages) {
+            if (m.at.millisecondsSinceEpoch <= 0) continue;
+            if (earliest == null || m.at.isBefore(earliest)) earliest = m.at;
+            if (latest == null || m.at.isAfter(latest)) latest = m.at;
+          }
+        }
+        final daysTogether = earliest == null ? 0 : _daysBetweenInclusive(earliest, now);
+        return {
+          'chatCount': chats.length,
+          'messageCount': msgCount,
+          'firstMessageAt': earliest?.millisecondsSinceEpoch,
+          'lastMessageAt': latest?.millisecondsSinceEpoch,
+          'daysTogether': daysTogether,
+        };
       case 'data.chats.get':
         _need(p, id == ref.read(currentChatProvider) ? 'chat.read' : 'chats.read');
         final chat = ref.read(chatsProvider.notifier).byId(id);
         if (chat == null) return null;
+        final now = ref.read(promptClockProvider)();
         return {
-          'id': chat.id, 'title': chat.title, 'mode': chat.mode, 'characterId': chat.characterId,
+          ..._chatSummary(chat, now),
           'model': chat.model, 'kbIds': await memoryChatLibraries(_kernel, chat.id),
           'messages': [for (final message in chat.messages) _chatMessage(message)],
         };
@@ -1430,8 +1695,28 @@ class PluginHost extends Notifier<PluginHostState> {
       case 'appearance.get':
         final context = _uiContext(p);
         return _appearance(context == null ? null : Tok.of(context), ref.read(settingsProvider));
+      case 'appearance.loadFont':
+        final family = '${args['family'] ?? ''}'.trim();
+        if (!RegExp(r'^[A-Za-z0-9_-]{1,40}$').hasMatch(family)) throw PluginError('字体名只能用英文、数字、- 和 _：$family');
+        final rel = safePath('${args['path'] ?? ''}');
+        final file = rel == null ? null : File('${p.dir}/$rel');
+        if (file == null || !file.existsSync()) throw PluginError('找不到插件包里的字体：${args['path']}');
+        if (!RegExp(r'\.(ttf|otf)$', caseSensitive: false).hasMatch(file.path)) throw PluginError('字体只支持 ttf / otf：${args['path']}');
+        final bytes = await file.readAsBytes();
+        try {
+          await (FontLoader(family)..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+        } catch (e) {
+          throw PluginError('字体加载失败：$e');
+        }
+        _loadedFonts.add(family);
+        return null;
       case 'appearance.setTokens':
         final value = _map(args['value']).cast<String, Object?>();
+        final problems = tokenProblems(value);
+        if (value['fontFamily'] case final String family when !_loadedFonts.contains(family)) {
+          problems.add('字体 $family 还没加载：先调用 deeply.appearance.loadFont(\'$family\', 包内路径)');
+        }
+        if (problems.isNotEmpty) throw PluginError(problems.join('；'));
         final disposers = _styleDisposers.putIfAbsent(p.id, () => {});
         final clear = disposers.remove('tokens');
         if (value.isNotEmpty) {
@@ -1440,28 +1725,209 @@ class PluginHost extends Notifier<PluginHostState> {
         clear?.call();
         return null;
       case 'appearance.setComponentStyle':
-        final name = args['component'];
-        if (name is! String || !const {'bubble.user', 'bubble.assistant', 'composer', 'topbar', 'sheet', 'card', 'button.primary'}.contains(name)) {
-          throw const PluginError('不认识的界面组件');
-        }
+        final name = '${args['component'] ?? ''}';
         final style = _map(args['style']).cast<String, Object?>();
+        final problems = styleProblems(name, style);
+        if (problems.isNotEmpty) throw PluginError(problems.join('；'));
+        if (style['bgImage'] case final Map<String, Object?> image) {
+          final rel = safePath('${image['path']}');
+          final file = rel == null ? null : File('${p.dir}/$rel');
+          if (file == null || !file.existsSync()) throw PluginError('$name.bgImage 找不到插件包里的图：${image['path']}');
+          style['bgImage'] = {...image, 'file': file.path};
+        }
         final disposers = _styleDisposers.putIfAbsent(p.id, () => {});
         disposers.remove(name)?.call();
         if (style.isNotEmpty) disposers[name] = scope.styles.setStyle(name, style, owner: p.id);
         return null;
+      case 'appearance.setIcons':
+        final raw = _map(args['icons']);
+        final sanitized = <String, String>{};
+        for (final entry in raw.entries) {
+          final value = entry.value;
+          if (value is! String || value.trim().isEmpty) continue;
+          final v = value.trim();
+          if (resolveBuiltinIconData(v) != null || safePath(v) == v) {
+            sanitized[entry.key.trim()] = v;
+          }
+        }
+        _iconDisposers.remove(p.id)?.call();
+        if (sanitized.isNotEmpty) {
+          _iconDisposers[p.id] = ref.read(iconsProvider).setIcons(sanitized, owner: p.id, baseDir: p.dir);
+        }
+        return null;
+      case 'appearance.getIcons':
+        return ref.read(iconsProvider).snapshot();
+      case 'shell.setHome':
+        final pageId = args['pageId'];
+        if (pageId is! String || pageId.trim().isEmpty) throw const PluginError('需要有效的 pageId');
+        final cfg = _shellConfigs.putIfAbsent(p.id, () => _PluginShellConfig());
+        cfg.homePageId = pageId.trim();
+        if (args['priority'] is int) cfg.priority = (args['priority'] as int).clamp(-99, 99);
+        _publishPluginShell(p, scope, cfg);
+        return null;
+      case 'shell.setNav':
+        final cfg = _shellConfigs.putIfAbsent(p.id, () => _PluginShellConfig());
+        cfg.nav = ShellNavSpec.parse(args['nav']);
+        _publishPluginShell(p, scope, cfg);
+        return null;
+      case 'shell.openPage':
+        if (!_allows(p, 'shell') && !_allows(p, 'pages') && !_allows(p, 'ui')) {
+          throw const PluginError('PermissionDenied: 需要 shell、pages 或 ui 权限');
+        }
+        final pageId = '${args['pageId'] ?? ''}'.trim();
+        if (pageId.isEmpty) throw const PluginError('需要有效的 pageId');
+        final params = _map(args['params']).cast<String, Object?>();
+        final ctx = _uiContext(p);
+        final handler = _kernel.caps.get<ShellActionHandler>(ShellCap.actions);
+        if (ctx != null && handler != null) {
+          await handler.handle(ctx, ShellAction.openPage, {'pageId': pageId, ...params});
+        } else {
+          ref.read(shellControllerProvider.notifier).openPage(pageId, params: params);
+        }
+        return null;
+      case 'shell.action':
+        if (!_allows(p, 'shell') && !_allows(p, 'pages') && !_allows(p, 'ui')) {
+          throw const PluginError('PermissionDenied: 需要 shell、pages 或 ui 权限');
+        }
+        final action = '${args['action'] ?? ''}'.trim();
+        if (!ShellAction.all.contains(action)) throw PluginError('不支持的动作 $action');
+        final data = _map(args['data']).cast<String, Object?>();
+        final ctx = _uiContext(p);
+        final handler = _kernel.caps.get<ShellActionHandler>(ShellCap.actions);
+        if (ctx != null && handler != null) {
+          return await handler.handle(ctx, action, data);
+        }
+        if (action == ShellAction.openPage) {
+          final pageId = '${data['pageId'] ?? data['id'] ?? ''}'.trim();
+          if (pageId.isNotEmpty) {
+            ref.read(shellControllerProvider.notifier).openPage(pageId, params: data);
+            return true;
+          }
+        } else if (action == ShellAction.shellHome || action == ShellAction.shellBack) {
+          ref.read(shellControllerProvider.notifier).goHome();
+          return true;
+        }
+        return false;
+      case 'shell.current':
+        final active = _kernel.caps.get<AppShellSpec>(ShellCap.shell);
+        final shellState = ref.read(shellControllerProvider);
+        return {
+          'owner': active?.owner,
+          'homePageId': active?.homePageId,
+          'activePageId': shellState.activePageId ?? active?.homePageId,
+          'nav': active?.nav?.toJson(),
+          'pages': [for (final page in resolveShellPages(_kernel.caps)) page.toJson()],
+        };
+      case 'pages.refresh':
+        final pageId = args['pageId'] as String?;
+        _pageVersions.update((p.id, pageId), (v) => v + 1, ifAbsent: () => 1);
+        _pageChanges.ping();
+        return null;
+      case 'pages.list':
+        return [for (final page in resolveShellPages(_kernel.caps)) page.toJson()];
     }
     throw PluginError('不认识的接口 $method');
   }
 
-  int _appearanceOrder = 0;
+  void _publishPluginShell(InstalledPlugin p, Kernel scope, _PluginShellConfig cfg) {
+    final prev = _shellDisposers.remove(p.id);
+    _shellDisposers[p.id] = scope.caps.provide<AppShellSpec>(
+      ShellCap.shell,
+      AppShellSpec(
+        owner: p.id,
+        homePageId: cfg.homePageId,
+        nav: cfg.nav,
+        isBuiltinDefault: false,
+      ),
+      owner: p.id,
+      priority: cfg.priority,
+    );
+    prev?.call();
+  }
 
-  Map<String, dynamic> _characterJson(Character character) => character.toJson()
-    ..remove('avatar')..remove('pet')
-    ..removeWhere((key, _) => character.builtin && const {'systemPrompt', 'postHistory'}.contains(key));
+  Map<String, Object?> _chatSummary(Chat chat, DateTime now) {
+    DateTime? firstAt;
+    for (final m in chat.messages) {
+      if (m.at.millisecondsSinceEpoch <= 0) continue;
+      if (firstAt == null || m.at.isBefore(firstAt)) firstAt = m.at;
+    }
+    return {
+      'id': chat.id,
+      'title': chat.title,
+      'mode': chat.mode,
+      'characterId': chat.characterId,
+      'updated': chat.updated.millisecondsSinceEpoch,
+      'messageCount': chat.messages.length,
+      'firstMessageAt': firstAt?.millisecondsSinceEpoch,
+      'daysSinceFirst': firstAt == null ? null : _daysBetweenInclusive(firstAt, now),
+    };
+  }
+
+  static int _daysBetweenInclusive(DateTime from, DateTime to) {
+    final start = DateTime(from.year, from.month, from.day);
+    final end = DateTime(to.year, to.month, to.day);
+    final diff = end.difference(start).inDays;
+    return diff < 0 ? 1 : diff + 1;
+  }
+
+  int _appearanceOrder = 0;
+  /// 已注册到引擎的插件字体（Flutter 不能卸载字体；停用插件时令牌撤回，字体就不再被用到）。
+  final _loadedFonts = <String>{};
+
+  /// 插件包里的一个宠物包目录 → 登记成可选宠物。包格式和导入的宠物包完全一样，校验不过就报具体原因。
+  Future<String> _registerPet(InstalledPlugin p, String dir) async {
+    final rel = dir.replaceAll('\\', '/').replaceAll(RegExp(r'/+$'), '');
+    if (rel.isEmpty || rel.startsWith('/') || rel.split('/').contains('..')) {
+      throw PluginError('宠物目录必须是插件包里的相对路径：$dir');
+    }
+    final root = '${p.dir}/$rel';
+    final file = File('$root/pack.json');
+    if (!await file.exists()) throw PluginError('宠物目录里没有 pack.json：$rel');
+    final Map<String, dynamic> json;
+    try {
+      json = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    } catch (e) {
+      throw PluginError('pack.json 读不出来：$e');
+    }
+    final PetPack pack;
+    try {
+      pack = PetPack.parse(json);
+    } catch (e) {
+      throw PluginError('宠物包格式不对：$e');
+    }
+    final missing = [
+      for (final a in pack.anims.values)
+        if (!await File('$root/${a.sheet}').exists()) a.sheet,
+    ];
+    if (missing.isNotEmpty) throw PluginError('宠物包缺图：${missing.toSet().join('、')}');
+    final packId = '${json['id'] ?? 'pet'}';
+    final id = '${p.id}.$packId';
+    final store = ref.read(petStoreProvider);
+    final undo = store.provide(id, '${json['name'] ?? packId}', root);
+    ref.invalidate(petListProvider);
+    ref.invalidate(petPackProvider(id));
+    _petDisposers.putIfAbsent(p.id, () => []).add(() {
+      undo();
+      if (ref.mounted) {
+        ref.invalidate(petListProvider);
+        ref.invalidate(petPackProvider(id));
+      }
+    });
+    return id;
+  }
+
+  Map<String, dynamic> _characterJson(Character character) => {
+    ...(character.toJson()
+      ..remove('avatar')
+      ..remove('pet')
+      ..removeWhere((key, _) => character.builtin && const {'systemPrompt', 'postHistory'}.contains(key))),
+    'hasAvatar': character.avatar != null && character.avatar!.isNotEmpty,
+  };
 
   Map<String, dynamic> _chatMessage(Msg message) => {
     'id': message.id, 'role': message.role, 'content': safeChatText(ref, message.content),
     'reasoning': safeChatText(ref, message.reasoning),
+    'at': message.at.millisecondsSinceEpoch,
     if (message.images.isNotEmpty) 'images': message.images,
     if (message.files.isNotEmpty) 'files': [
       for (final file in message.files) {...file.toJson(), 'text': safeChatText(ref, file.text)},
@@ -1526,10 +1992,12 @@ class PluginHost extends Notifier<PluginHostState> {
             final scopes = [
               if (op is AddOp) op.scope,
               if (op is ProfileOp) op.scope,
+              if (op is BranchOp) op.scope,
               for (final id in ids) (await store.record(id))?.scope ?? '',
             ];
             final text = switch (op) {
-              AddOp() => op.text, UpdateOp() => op.text, MergeOp() => op.text, ProfileOp() => op.text, _ => null,
+              AddOp() => op.text, UpdateOp() => op.text, MergeOp() => op.text, ProfileOp() => op.text,
+              BranchOp() => op.text, _ => null,
             };
             final title = switch (op) {
               AddOp() => op.title, UpdateOp() => op.title, MergeOp() => op.title, _ => null,
@@ -1635,8 +2103,9 @@ class PluginHost extends Notifier<PluginHostState> {
 
   /// 把插件给的主题打成主题包导入（背景图从插件目录里取）。
   Future<void> _applyTheme(InstalledPlugin p, Map<String, dynamic> theme, {bool apply = true, String base = ''}) async {
-    final sink = themeSink;
-    if (sink == null) throw const PluginError('外观还没就绪');
+    final problems = themeProblems(theme);
+    if (problems.isNotEmpty) throw PluginError(problems.join('；'));
+    final sink = themeSink ?? _importThemeZip;
     final j = <String, dynamic>{...theme, 'id': theme['id'] ?? 'plugin_${p.id}', 'name': theme['name'] ?? p.manifest.name};
     final archive = Archive();
     for (final mode in ['light', 'dark']) {
@@ -1657,7 +2126,9 @@ class PluginHost extends Notifier<PluginHostState> {
     }
     final manifest = utf8.encode(jsonEncode(j));
     archive.addFile(ArchiveFile('theme.json', manifest.length, manifest));
+    final before = ref.read(settingsProvider);
     await sink(Uint8List.fromList(ZipEncoder().encode(archive)), apply: apply);
+    if (apply) await _rememberTheme(p.id, before, ref.read(settingsProvider).themeId);
   }
 }
 
@@ -1865,6 +2336,127 @@ class _PluginNodeState extends State<_PluginNode> {
           widget.buildNode(context, node, result?.settings);
     },
   );
+}
+
+class _PluginShellConfig {
+  String? homePageId;
+  ShellNavSpec? nav;
+  int priority = 0;
+}
+
+/// 渲染 JS 动态注册的整页 UiNode：绝不吞错，出错或返回非法节点时展示错误原文、插件名与「回到内置主页」按钮。
+class _PluginPageNode extends StatefulWidget {
+  const _PluginPageNode({
+    super.key,
+    required this.pluginName,
+    required this.pluginId,
+    required this.pageId,
+    required this.revision,
+    required this.load,
+    required this.buildNode,
+    required this.onFallbackHome,
+  });
+
+  final String pluginName;
+  final String pluginId;
+  final String pageId;
+  final int revision;
+  final Future<Object?> Function() load;
+  final Widget Function(BuildContext context, Map<String, dynamic> node) buildNode;
+  final VoidCallback onFallbackHome;
+
+  @override
+  State<_PluginPageNode> createState() => _PluginPageNodeState();
+}
+
+class _PluginPageNodeState extends State<_PluginPageNode> {
+  Map<String, dynamic>? _lastValidNode;
+  Object? _error;
+  bool _loading = true;
+  int _reqSeq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetch();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PluginPageNode oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.revision != widget.revision || oldWidget.pageId != widget.pageId) {
+      _fetch();
+    }
+  }
+
+  Future<void> _fetch() async {
+    final seq = ++_reqSeq;
+    if (_lastValidNode == null) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final raw = await widget.load();
+      if (!mounted || seq != _reqSeq) return;
+      final mapped = _map(raw);
+      if (mapped['type'] is! String || (mapped['type'] as String).isEmpty) {
+        setState(() {
+          _loading = false;
+          _error = '页面「${widget.pageId}」未返回有效的 UiNode（缺少字符串 type 字段，实际返回：$raw）';
+        });
+        return;
+      }
+      setState(() {
+        _loading = false;
+        _error = null;
+        _lastValidNode = mapped;
+      });
+    } catch (e) {
+      if (!mounted || seq != _reqSeq) return;
+      setState(() {
+        _loading = false;
+        _error = e;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_error != null) {
+      return PluginPageErrorView(
+        pluginName: widget.pluginName,
+        pluginId: widget.pluginId,
+        error: '$_error',
+        onGoBuiltinHome: widget.onFallbackHome,
+        onRetry: _fetch,
+      );
+    }
+    final node = _lastValidNode;
+    if (node == null) {
+      return _loading
+          ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+          : PluginPageErrorView(
+              pluginName: widget.pluginName,
+              pluginId: widget.pluginId,
+              error: '页面「${widget.pageId}」返回为空',
+              onGoBuiltinHome: widget.onFallbackHome,
+              onRetry: _fetch,
+            );
+    }
+    try {
+      return widget.buildNode(context, node);
+    } catch (e) {
+      return PluginPageErrorView(
+        pluginName: widget.pluginName,
+        pluginId: widget.pluginId,
+        error: '$e',
+        onGoBuiltinHome: widget.onFallbackHome,
+        onRetry: _fetch,
+      );
+    }
+  }
 }
 
 typedef _CapabilityCall = Future<Object?> Function(String method, List<Object?> args);

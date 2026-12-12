@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +13,8 @@ import '../../data/models.dart';
 import '../../llm/key_detect.dart' show redactKeys;
 import '../../llm/model_source.dart';
 import '../../llm/request_usage.dart';
+import '../../memory/v3/attachments.dart';
+import '../../memory/v3/branches.dart';
 import '../../memory/v3/codec.dart';
 import '../../memory/v3/consolidate.dart';
 import '../../memory/v3/messages.dart';
@@ -97,7 +100,7 @@ KernelPlugin memoryPipelinePlugin(Ref ref) => BuiltinPlugin(_id, '记忆管线',
       return null;
     }, owner: k.owner);
   }
-  for (final name in ['memory_search', 'history_search', 'knowledge_search']) {
+  for (final name in ['memory_search', 'history_search', 'knowledge_search', 'memory_branch']) {
     k.caps.contribute(CapKey.tools, <String, dynamic>{
       'type': 'function',
       'function': {
@@ -105,9 +108,9 @@ KernelPlugin memoryPipelinePlugin(Ref ref) => BuiltinPlugin(_id, '记忆管线',
         'description': ShieldVault.text('mem_tool_$name'),
         'parameters': {
           'type': 'object',
-          'required': ['query'],
+          'required': [name == 'memory_branch' ? 'name' : 'query'],
           'properties': {
-            'query': {'type': 'string'},
+            if (name == 'memory_branch') 'name': {'type': 'string'} else 'query': {'type': 'string'},
             if (name == 'knowledge_search') 'library': {'type': 'string'},
           },
         },
@@ -118,6 +121,12 @@ KernelPlugin memoryPipelinePlugin(Ref ref) => BuiltinPlugin(_id, '记忆管线',
 
 final _remember = RegExp(r'记住|记得|别忘|不要忘|从今往后|从现在起|所有对话|每次对话|我叫|叫我|我的名字');
 bool wantsRememberNow(String text) => _remember.hasMatch(text);
+
+String _profileLabel(String scope) => switch (MemScope.kindOf(scope)) {
+  'user' => '关于对方',
+  'library' => '资料',
+  _ => '角色记忆',
+};
 
 class MemoryPipeline implements ChatMemoryPipeline {
   MemoryPipeline(this.ref, this.kernel);
@@ -395,7 +404,7 @@ class MemoryPipeline implements ChatMemoryPipeline {
         }
         final profiles = <Profile>[
           for (final scope in scopes)
-            if (scope == MemScope.user || MemScope.kindOf(scope) == 'character')
+            if (scope == MemScope.user || MemScope.kindOf(scope) == 'character' || MemScope.kindOf(scope) == 'library')
               if (await store.profile(scope) case final Profile profile)
                 profile,
         ];
@@ -579,7 +588,7 @@ class MemoryPipeline implements ChatMemoryPipeline {
             },
         ];
         final commit = await store.commit(
-          attributed,
+          await _attachImages(chat, attributed, store),
           origin: 'auto',
           chatId: chat.id,
           advanceCursorTo: messages.last.id,
@@ -675,21 +684,26 @@ class MemoryPipeline implements ChatMemoryPipeline {
         for (final scope in {
           if (chat.mode != 'rp' || chat.includesGlobalMemory) MemScope.user,
           if (chat.characterId case final String id) MemScope.character(id),
+          for (final scope in scopes)
+            if (MemScope.kindOf(scope) == 'library') scope,
         })
           if (await store.profile(scope) case final Profile profile)
             if (profile.text.isNotEmpty) profile,
       ];
       final recall = kernel.caps.get<MemoryRecall>(MemCap.recall);
+      final focus = messages.reversed.take(3).map(memoryMessageText).join('\n');
       final hits =
           await recall?.search(
             MemoryQuery(
-              text: messages.reversed.take(3).map(memoryMessageText).join('\n'),
+              text: focus,
               scopes: scopes,
               layers: const {'record', 'episode'},
               chatId: chat.id,
             ),
           ) ??
           const <MemoryHit>[];
+      // 上一轮模型用约定标记点名要的分支，这一轮补全文（不依赖 tools 的降级路径）。
+      final requested = _requestedBranches(chat, end);
       final total = _totalTokens(draft.provider);
       final fixed = [
         ...draft.segments,
@@ -706,7 +720,7 @@ class MemoryPipeline implements ChatMemoryPipeline {
       var covered = coveredThrough(costs.map((m) => m.id).toList(), episodes);
       final mandatory =
           fixed +
-          profiles.fold<int>(0, (n, p) => n + estimateTokens(p.text).ceil());
+          profiles.fold<int>(0, (n, p) => n + profileFixedTokens(p));
       int uncoveredCost() => costs
           .skip(costs.indexWhere((m) => m.id == covered) + 1)
           .fold<int>(0, (n, m) => n + m.tokens);
@@ -746,6 +760,8 @@ class MemoryPipeline implements ChatMemoryPipeline {
         episodes: episodes,
         hits: hits.where((hit) => scopes.contains(hit.scope)).toList(),
         profiles: profiles,
+        focusText: focus,
+        requestedBranches: requested,
       );
       final baseline = ContextPlan(
         rawFrom: messages.first.id,
@@ -829,21 +845,114 @@ class MemoryPipeline implements ChatMemoryPipeline {
         into.insert(index < 0 ? into.length : index, segment);
       }
 
-      insert(draft.segments, 'memory.profile', profiles.map((p) => p.text), 40);
+      final profileText = profiles.isEmpty ? '' : [
+        ShieldVault.text('mem_branch_inject_header'),
+        for (final profile in profiles)
+          '【${_profileLabel(profile.scope)}】\n'
+              '${renderProfile(profile, fullBranchIds: plan.branchIds.toSet())}',
+      ].where((text) => text.trim().isNotEmpty).join('\n\n');
+      insert(draft.segments, 'memory.profile', [profileText], 40);
       insert(
         draft.segments,
         'memory.episodes',
         selectedEpisodes.map((e) => e.text),
         60,
       );
+      final attachmentNotes = <String, String>{};
+      for (final hit in selectedHits) {
+        if (hit.layer != 'record') continue;
+        final record = await store.record(hit.id);
+        final notes = [
+          for (final attachment in record?.attachments ?? const <MemAttachment>[])
+            if (attachment.description.trim().isNotEmpty) '［图片：${attachment.description.trim()}］',
+        ];
+        if (notes.isNotEmpty) attachmentNotes[hit.id] = notes.join('\n');
+      }
       insert(draft.supplements, 'memory.recall', [
         if (selectedHits.isNotEmpty) ShieldVault.text('mem_inject_header'),
         for (final hit in selectedHits)
-          '${hit.title ?? ''}\n${hit.text}'.trim(),
+          '${hit.title ?? ''}\n${hit.text}\n${attachmentNotes[hit.id] ?? ''}'.trim(),
       ], 10);
+      await _injectMemoryImages(draft, selectedHits, store);
     } catch (error) {
       debugPrint('记忆上下文不可用：${error.runtimeType}');
     }
+  }
+
+  /// 把这一段里用户发过的图片挂到新卡上：文字说明先用整理器给这条卡的正文。
+  /// 图片本体存进记忆库的 attachments 表；当前存储不支持图片时照常提交文字（不吞错，只是没有图）。
+  Future<List<MemoryOp>> _attachImages(Chat chat, List<MemoryOp> ops, MemoryStore store) async {
+    final result = <MemoryOp>[];
+    for (final op in ops) {
+      if (op is! AddOp || op.sources.isEmpty) {
+        result.add(op);
+        continue;
+      }
+      final ids = {for (final source in op.sources) ...source.msgIds};
+      final paths = <String>[];
+      for (final message in chat.messages) {
+        if (!ids.contains(message.id) || message.images.isEmpty) continue;
+        paths.addAll(message.images);
+      }
+      final attachments = <MemAttachment>[];
+      var unsupported = false;
+      for (final path in paths.take(2)) {
+        try {
+          final bytes = await File(path).readAsBytes();
+          if (bytes.isEmpty) continue;
+          final name = path.split(RegExp(r'[\\/]')).last;
+          final mime = imageMime(name);
+          final id = await store.putAttachment(bytes, name: name, mime: mime, description: op.text);
+          attachments.add(MemAttachment(id: id, name: name, mime: mime, description: op.text, bytes: bytes.length));
+        } on FileSystemException {
+          continue;
+        } on UnsupportedError {
+          unsupported = true;
+          break;
+        }
+      }
+      result.add(unsupported || attachments.isEmpty
+          ? op
+          : AddOp(scope: op.scope, kind: op.kind, title: op.title, text: op.text, importance: op.importance,
+              sources: op.sources, attachments: attachments));
+    }
+    return result;
+  }
+
+  /// 上一轮回复里点名的分支（没有 tools 时的降级路径）。
+  Set<String> _requestedBranches(Chat chat, int end) {
+    for (final message in chat.messages.take(end).toList().reversed) {
+      if (message.role != 'assistant' || message.error != null) continue;
+      return requestedBranchNames(message.content);
+    }
+    return const {};
+  }
+
+  /// 给记下的图片补上图片本体：只在当前模型真的能看图时，挂到最后一条用户消息上。
+  /// 说明文字由 `prepare` 的 memory.recall 片段注入，这一步不替代它。
+  Future<void> _injectMemoryImages(RequestDraft draft, Iterable<MemoryHit> hits, MemoryStore store) async {
+    if (draft.messages.isEmpty) return;
+    final attachments = <MemAttachment>[];
+    for (final hit in hits) {
+      if (hit.layer != 'record') continue;
+      final record = await store.record(hit.id);
+      attachments.addAll(record?.attachments ?? const <MemAttachment>[]);
+      if (attachments.length >= 2) break;
+    }
+    if (attachments.isEmpty) return;
+    final provider = findLlmProvider(kernel, draft.provider);
+    final catalog = provider is PluginModelCatalog ? await (provider as PluginModelCatalog).modelDetails() : null;
+    if (!modelSeesImages(model: draft.model, catalog: [for (final m in catalog ?? const <PluginModelInfo>[]) (id: m.id, vision: m.vision)])) return;
+    final urls = <String>[];
+    for (final attachment in attachments.take(2)) {
+      final bytes = await store.attachmentBytes(attachment.id);
+      if (bytes == null || bytes.isEmpty) continue;
+      urls.add(imageDataUrl(mime: attachment.mime, bytes: bytes));
+    }
+    if (urls.isEmpty) return;
+    final index = draft.messages.lastIndexWhere((message) => message.role == 'user');
+    if (index < 0) return;
+    draft.messages[index] = draft.messages[index].withImages([...draft.messages[index].images, ...urls]);
   }
 
   @override
@@ -856,15 +965,37 @@ class MemoryPipeline implements ChatMemoryPipeline {
       'memory_search',
       'history_search',
       'knowledge_search',
+      'memory_branch',
     }.contains(name)) {
       return null;
     }
     final store = this.store;
     final recall = kernel.caps.get<MemoryRecall>(MemCap.recall);
     final chat = ref.read(chatsProvider.notifier).byId(chatId);
-    if (store == null || recall == null || chat == null) {
+    if (store == null || chat == null) {
       return {'ok': false, 'error': '记忆搜索暂不可用'};
     }
+    if (name == 'memory_branch') {
+      final query = args is Map && args['name'] is String ? (args['name'] as String).trim() : '';
+      if (query.isEmpty) return {'ok': false, 'error': '请提供分支名'};
+      final scopes = await _scopes(store, chat);
+      final found = <Map<String, Object?>>[];
+      for (final scope in scopes) {
+        if (!const {'user', 'character', 'library'}.contains(MemScope.kindOf(scope))) continue;
+        final profile = await store.profile(scope);
+        if (profile == null) continue;
+        for (final branch in profile.activeBranches) {
+          if (branch.name == query || branch.id == query ||
+              branch.name.contains(query) || query.contains(branch.name)) {
+            found.add({'scope': scope, 'name': branch.name, 'summary': branch.summary,
+              'text': branchFullText(branch)});
+          }
+        }
+      }
+      if (found.isEmpty) return {'ok': false, 'error': '没有这个分支'};
+      return {'ok': true, 'content': found.take(3).toList()};
+    }
+    if (recall == null) return {'ok': false, 'error': '记忆搜索暂不可用'};
     if (args is! Map || args['query'] is! String) {
       return {'ok': false, 'error': '请提供搜索内容'};
     }
@@ -929,12 +1060,17 @@ bool validContextPlan(ContextRequest request, ContextPlan plan) {
   final through = request.messages.indexWhere(
     (m) => m.id == request.coveredThrough,
   );
+  final branchIds = {
+    for (final profile in request.profiles)
+      for (final branch in profile.branches) branch.id,
+  };
   return plan.degradedReason == null &&
       (request.messages.isEmpty
           ? plan.rawFrom.isEmpty
           : start >= 0 && start <= through + 1) &&
       request.episodes.map((e) => e.id).toSet().containsAll(plan.episodeIds) &&
       request.hits.map((h) => h.id).toSet().containsAll(plan.hitIds) &&
+      branchIds.containsAll(plan.branchIds) &&
       request.profiles
           .map((p) => p.scope)
           .toSet()

@@ -155,8 +155,7 @@ class _Popover extends ConsumerWidget {
           width: (MediaQuery.sizeOf(context).width - 40).clamp(0.0, 320.0),
           child: Material(
             color: Colors.transparent,
-            child: SheetSurface(
-              inset: true,
+            child: MenuSurface(
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: (height - top - 20).clamp(0.0, height)),
                 child: SingleChildScrollView(
@@ -549,9 +548,7 @@ Future<String?> askName(BuildContext context, String current, {String title = 'é
   final t = Tok.of(context);
   return showDialog<String>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      backgroundColor: t.card,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.cardCorner)),
+    builder: (ctx) => AppDialog(
       title: Text(title, style: t.dialogTitleStyle),
       content: TextField(
         controller: ctl,

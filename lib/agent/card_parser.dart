@@ -60,6 +60,9 @@ String? _infer(Map<String, dynamic>? json) {
   if (json['op'] == 'new' && json.containsKey('firstMessage')) return 'chat';
   if (json['op'] == 'set_model' && json.containsKey('model')) return 'chat';
   if (json['theme'] is Map || json['light'] is Map) return 'theme';
+  if (json['manifest'] is Map || (json['api'] is int && (json['main'] is String || json['code'] is String))) {
+    return 'plugin';
+  }
   if (json['actions'] is List && json['name'] is String) return 'plugin';
   if (json['kb'] is String && json['op'] is String) return 'kb';
   if (json['provider'] is String && json['name'] is String && json['op'] == 'add') return 'key';

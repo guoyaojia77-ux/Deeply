@@ -47,6 +47,7 @@ class FakeMemoryStore implements MemoryStore {
   final _receipts = <String, Map<String, Object?>>{};
   final _quarantine = <({String table, String id, String raw, String error})>[];
   final _messages = <String, List<({String chatId, String msgId, String scope, String text})>>{};
+  final _attachments = <String, List<int>>{};
   final _undoSnapshots = <String, _Snapshot>{};
   final _changes = StreamController<MemoryChange>.broadcast();
 
@@ -338,6 +339,9 @@ class FakeMemoryStore implements MemoryStore {
           );
           applied.add(id);
           touchedScopes.add(MemScope.chat(op.chatId));
+        case BranchOp():
+          // 界面测试替身不模拟分支树：明确拒绝，不假装成功。
+          rejected.add((op: op.toJson(), reason: '测试替身未实现分支操作'));
       }
     }
 
@@ -425,6 +429,16 @@ class FakeMemoryStore implements MemoryStore {
 
   @override
   Future<void> unindexChat(String chatId) async => _messages.remove(chatId);
+
+  @override
+  Future<String> putAttachment(List<int> bytes, {required String name, required String mime, String description = ''}) async {
+    final id = _nextId('attachment');
+    _attachments[id] = [...bytes];
+    return id;
+  }
+
+  @override
+  Future<List<int>?> attachmentBytes(String id) async => _attachments[id];
 
   @override
   Future<List<int>> export() async => const [];

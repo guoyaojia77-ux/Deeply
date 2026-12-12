@@ -81,7 +81,7 @@ class ChatsNotifier extends Notifier<List<Chat>> {
   final _dirty = <String>{};
   final _removed = <String>{};
   final _forgetRevisions = <String, Object>{};
-  Future<void> _writing = Future.value();
+  Future<void>? _writing;
 
   @override
   List<Chat> build() {
@@ -209,16 +209,22 @@ class ChatsNotifier extends Notifier<List<Chat>> {
     final removed = [..._removed];
     _dirty.clear();
     _removed.clear();
-    final write = _writing.then((_) async {
+    Future<void> run() async {
       for (final c in dirty) {
         await file.write(c);
       }
       for (final id in removed) {
         await file.delete(id);
       }
+    }
+    final prev = _writing;
+    final write = prev == null ? run() : prev.then((_) => run());
+    late final Future<void> tail;
+    tail = write.then<void>((_) {}, onError: (Object _, StackTrace _) {}).whenComplete(() {
+      if (identical(_writing, tail)) _writing = null;
     });
-    _writing = write.catchError((_) {});
-    return reportErrors ? write : _writing;
+    _writing = tail;
+    return reportErrors ? write : tail;
   }
 }
 

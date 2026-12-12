@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#D7D0C7"/>
+      <stop offset="100%" stop-color="#A89F94"/>
+    </linearGradient>
+    <linearGradient id="coat" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#CFC6B8"/>
+      <stop offset="100%" stop-color="#9A8F80"/>
+    </linearGradient>
+  </defs>
+  <rect width="120" height="120" fill="url(#bg)"/>
+  <!-- Shoulders -->
+  <path d="M18 120 C22 92 40 82 60 82 C80 82 98 92 102 120 Z" fill="url(#coat)"/>
+  <!-- Neck -->
+  <rect x="52" y="68" width="16" height="18" rx="7" fill="#D9B7A2"/>
+  <!-- Hair back -->
+  <path d="M36 52 C36 28 47 20 60 20 C73 20 84 28 84 52 C84 62 79 68 76 70 L44 70 C41 68 36 62 36 52 Z" fill="#2A2422"/>
+  <!-- Face -->
+  <ellipse cx="60" cy="52" rx="17" ry="20" fill="#E3C4B0"/>
+  <!-- Hair bangs -->
+  <path d="M40 48 C41 31 50 23 60 23 C71 23 79 31 80 48 C75 41 70 37 64 38 C60 44 54 44 50 38 C45 39 42 43 40 48 Z" fill="#26201E"/>
+  <!-- Subtle features -->
+  <circle cx="53.5" cy="52" r="1.6" fill="#2D2624"/>
+  <circle cx="66.5" cy="52" r="1.6" fill="#2D2624"/>
+  <path d="M56 61 Q60 63.5 64 61" stroke="#9B7566" stroke-width="1.4" stroke-linecap="round" fill="none"/>
+</svg>

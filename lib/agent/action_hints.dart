@@ -3,7 +3,7 @@ import 'card_parser.dart';
 const _keywords = <String, List<String>>{
   'memory': ['记住', '以后', '我叫', '忘掉'],
   'kb': ['知识库', '设定', '调取', '存进'],
-  'plugin': ['插件'],
+  'plugin': ['插件', '主页', '页面', '导航', '图标', '布局', '外壳'],
   'skill': ['技能'],
   'character': ['角色', '人物', '生成一个'],
   'persona': ['人设', '身份'],

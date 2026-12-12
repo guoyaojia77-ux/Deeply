@@ -1,5 +1,6 @@
 // 界面插槽与组件样式（契约 §5.1、§6）。负责人：反重力。SlotRegistry / StyleSheet / SlotHost 现有构造签名定死。
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
@@ -12,7 +13,7 @@ import 'api.dart';
 final slotsProvider = Provider<Slots>((ref) => SlotRegistry());
 final stylesProvider = Provider<StyleRegistry>((ref) => StyleSheet());
 
-/// 契约 §6 第一批支持插件覆盖样式的组件名。
+/// 契约 §6 可被插件覆盖样式的组件名。唯一的组件表：宿主校验与渲染端都以这里为准。
 abstract final class StyleComponent {
   static const bubbleUser = 'bubble.user';
   static const bubbleAssistant = 'bubble.assistant';
@@ -21,6 +22,121 @@ abstract final class StyleComponent {
   static const sheet = 'sheet';
   static const card = 'card';
   static const buttonPrimary = 'button.primary';
+  // v2.3：让插件能覆盖整套界面（侧边栏、设置页、各类控件）。
+  static const drawer = 'drawer';
+  static const section = 'section';
+  static const listRow = 'listRow';
+  static const toggle = 'switch';
+  static const slider = 'slider';
+  static const segmented = 'segmented';
+  static const chip = 'chip';
+  static const menu = 'menu';
+  static const toast = 'toast';
+  static const dialog = 'dialog';
+  static const iconButton = 'iconButton';
+
+  static const all = {
+    bubbleUser, bubbleAssistant, composer, topbar, sheet, card, buttonPrimary,
+    drawer, section, listRow, toggle, slider, segmented, chip, menu, toast, dialog, iconButton,
+  };
+
+  /// 已经真有控件读取样式的组件。不在这里的组件宿主拒收——收下却不渲染就是假成功。
+  /// 控件接好线后把它加进来（style_contract_test 会核对：在这里 ⇔ 代码里真有控件读它）。
+  static const rendered = all; // 17b 起 18 个组件都有控件读取
+}
+
+/// 组件样式字段表：键 → 允许的子字段（null 表示标量）。不在表里的字段一律报错，不悄悄丢。
+const styleFieldSpec = <String, Set<String>?>{
+  'bg': null,
+  'fg': null,
+  'accent': null,
+  'border': {'width', 'color'},
+  'radius': {'topLeft', 'topRight', 'bottomLeft', 'bottomRight', 'top', 'bottom'},
+  'padding': {'top', 'bottom', 'left', 'right', 'horizontal', 'vertical'},
+  'shadow': {'color', 'x', 'y', 'blur', 'spread'},
+  'blur': null,
+  'font': {'family', 'size', 'height', 'letterSpacing', 'weight', 'italic'},
+  'bgImage': {'path', 'file', 'repeat', 'filter', 'opacity'},
+};
+
+/// 全局外观令牌表（`appearance.setTokens`）。颜色键可放在顶层，也可分 light / dark。
+const tokenColorKeys = {'bg', 'card', 'label', 'label2', 'label3', 'fill', 'fill2', 'sep', 'accent', 'onAccent', 'seal', 'userBubble', 'shadow', 'pageLabel', 'pageLabel2'};
+const tokenScalarKeys = {'bodySize', 'cardCorner', 'controlCorner', 'fontFamily'};
+
+List<String> tokenProblems(Map<String, Object?> raw) {
+  final out = <String>[];
+  void check(Map map, String at, {required bool allowModes}) {
+    for (final e in map.entries) {
+      final k = '${e.key}';
+      if (allowModes && (k == 'light' || k == 'dark')) {
+        if (e.value is Map) {
+          check(e.value as Map, k, allowModes: false);
+        } else {
+          out.add('$k 要写成对象');
+        }
+        continue;
+      }
+      if (tokenColorKeys.contains(k)) {
+        if (!_colorLiteral(e.value ?? '')) out.add('$at$k 不是颜色：${e.value}');
+      } else if (tokenScalarKeys.contains(k) && allowModes) {
+        if (k == 'fontFamily' ? e.value is! String : e.value is! num) out.add('$k 类型不对：${e.value}');
+      } else {
+        out.add('不支持的外观令牌 $at$k（可用：${[...tokenScalarKeys, ...tokenColorKeys].join('、')}，以及 light / dark）');
+      }
+    }
+  }
+  check(raw, '', allowModes: true);
+  return out;
+}
+
+/// 校验插件给的组件样式；返回问题清单（空 = 合格）。每条都点名字段。
+List<String> styleProblems(String component, Map<String, Object?> raw) {
+  if (!StyleComponent.all.contains(component)) {
+    return ['不认识的界面组件 $component（可用：${StyleComponent.all.join('、')}）'];
+  }
+  if (!StyleComponent.rendered.contains(component)) {
+    return ['宿主还没有控件读取 $component 的样式（目前能生效的：${StyleComponent.rendered.join('、')}）'];
+  }
+  final out = <String>[];
+  for (final e in raw.entries) {
+    if (!styleFieldSpec.containsKey(e.key)) {
+      out.add('$component 不支持字段 ${e.key}（可用：${styleFieldSpec.keys.join('、')}）');
+      continue;
+    }
+    final sub = styleFieldSpec[e.key];
+    final v = e.value;
+    if (sub != null && v is Map) {
+      for (final k in v.keys) {
+        if (!sub.contains(k)) out.add('$component.${e.key} 不支持子字段 $k（可用：${sub.join('、')}）');
+      }
+    }
+    if (const {'bg', 'fg', 'accent'}.contains(e.key) && v != null && !_colorLiteral(v)) {
+      out.add('$component.${e.key} 不是颜色：$v');
+    }
+    if (e.key == 'bgImage') {
+      if (v is! Map || v['path'] is! String) {
+        out.add('$component.bgImage 要写成 {path, repeat?, filter?, opacity?}');
+      } else {
+        if (v['repeat'] != null && !const {'none', 'repeat', 'x', 'y'}.contains(v['repeat'])) {
+          out.add('$component.bgImage.repeat 只能是 none / repeat / x / y');
+        }
+        if (v['filter'] != null && !const {'nearest', 'smooth'}.contains(v['filter'])) {
+          out.add('$component.bgImage.filter 只能是 nearest / smooth');
+        }
+      }
+    }
+  }
+  return out;
+}
+
+bool _colorLiteral(Object v) {
+  if (v is int) return true;
+  if (v is! String) return false;
+  final s = v.trim().toLowerCase();
+  const named = {'transparent', 'bg', 'card', 'fill', 'fill2', 'label', 'label2', 'label3', 'sep', 'accent', 'onaccent', 'seal', 'danger', 'success', 'userbubble'};
+  return named.contains(s) ||
+      RegExp(r'^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$').hasMatch(s) ||
+      RegExp(r'^rgba?\(').hasMatch(s);
 }
 
 /// 契约 §9（v2.1 补丁）新增插槽 id（`api.dart` 定死未改，这里导出常量供接线与测试共用）。
@@ -283,9 +399,15 @@ class ComponentStyle {
     this.hasShadow = false,
     this.blur,
     this.font,
+    this.accent,
+    this.image,
   });
 
   final Color? bg;
+  /// 开关、滑块、分段的选中色。
+  final Color? accent;
+  /// 背景图（插件包内的图，宿主已解析成本机路径）。像素风用 nearest 不插值。
+  final DecorationImage? image;
   final Color? fg;
   final BoxBorder? border;
   final bool hasBorder;
@@ -304,7 +426,9 @@ class ComponentStyle {
       padding == null &&
       !hasShadow &&
       blur == null &&
-      font == null;
+      font == null &&
+      accent == null &&
+      image == null;
 
   static ComponentStyle parse(Map<String, Object?> raw, Tok t) {
     final bg = parseStyleColor(raw['bg'], t);
@@ -316,7 +440,11 @@ class ComponentStyle {
     final blurRaw = raw['blur'];
     final blur = blurRaw is num && blurRaw.isFinite ? blurRaw.toDouble().clamp(0.0, 40.0) : null;
     final font = _parseFont(raw['font']);
+    final accent = parseStyleColor(raw['accent'], t);
+    final image = _parseImage(raw['bgImage']);
     return ComponentStyle(
+      accent: accent,
+      image: image,
       bg: bg,
       fg: fg,
       border: border,
@@ -573,6 +701,27 @@ TextStyle? _parseFont(Object? value) {
     );
   }
   return null;
+}
+
+DecorationImage? _parseImage(Object? value) {
+  if (value is! Map || value['file'] is! String) return null;
+  final file = File(value['file'] as String);
+  final nearest = value['filter'] == 'nearest';
+  final opacity = value['opacity'] is num ? (value['opacity'] as num).toDouble().clamp(0.0, 1.0) : 1.0;
+  return DecorationImage(
+    image: FileImage(file),
+    repeat: switch (value['repeat']) {
+      'repeat' => ImageRepeat.repeat,
+      'x' => ImageRepeat.repeatX,
+      'y' => ImageRepeat.repeatY,
+      _ => ImageRepeat.noRepeat,
+    },
+    fit: value['repeat'] == null || value['repeat'] == 'none' ? BoxFit.cover : null,
+    alignment: Alignment.topLeft,
+    filterQuality: nearest ? FilterQuality.none : FilterQuality.medium,
+    isAntiAlias: !nearest,
+    opacity: opacity,
+  );
 }
 
 FontWeight? _parseWeight(Object? value) => switch ('$value'.toLowerCase()) {

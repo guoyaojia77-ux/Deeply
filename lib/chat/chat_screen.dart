@@ -28,6 +28,7 @@ import '../data/chat_store.dart';
 import '../data/models.dart';
 import '../kernel/builtin/memory_pipeline.dart' show memoryDegradationProvider;
 import '../kernel/api.dart';
+import '../kernel/icons.dart';
 import '../kernel/kernel.dart';
 import '../kernel/slots.dart';
 import '../llm/model_catalog.dart';
@@ -363,8 +364,27 @@ class _TopBar extends ConsumerWidget {
     }
 
     final plain = t.finish == Finish.plain;
-    Widget capsule(Widget child, {double radius = Tok.chipRadius}) =>
-        FinishBox(radius: radius, control: FinishControl.header, child: child);
+    // 顶栏小按钮的外壳：没样式时是圆形玻璃；插件给了样式就按样式画（形状、底色、描边），
+    // 不再在外面固定套一层圆玻璃。
+    Widget capsule(Widget child, {double radius = Tok.chipRadius, String component = StyleComponent.iconButton}) =>
+        StyleBuilder(
+          component: component,
+          builder: (context, style) {
+            if (style == null) return FinishBox(radius: radius, control: FinishControl.header, child: child);
+            final shape = style.radius ?? BorderRadius.circular(radius);
+            final box = Container(
+              decoration: BoxDecoration(
+                color: style.bg,
+                image: style.image,
+                borderRadius: shape,
+                border: style.hasBorder ? style.border : null,
+                boxShadow: style.hasShadow ? style.shadow : null,
+              ),
+              child: child,
+            );
+            return applyComponentBlur(child: box, blur: style.blur, borderRadius: shape);
+          },
+        );
     Widget searchButton({bool expanded = false}) => Tooltip(
       message: searchHint,
       child: Semantics(
@@ -386,10 +406,13 @@ class _TopBar extends ConsumerWidget {
           child: SizedBox(
             width: expanded ? 44 : 30,
             height: expanded ? 44 : 26,
-            child: Icon(
-              Icons.language_rounded,
-              size: Tok.smallIconSize,
-              color: platformSearch && settings.webSearch ? t.accent : t.label3,
+            child: Center(
+              child: AppIcon(
+                AppIconKey.chatWeb,
+                fallback: Icons.language_rounded,
+                size: Tok.smallIconSize,
+                color: platformSearch && settings.webSearch ? t.accent : t.label3,
+              ),
             ),
           ),
         ),
@@ -403,13 +426,20 @@ class _TopBar extends ConsumerWidget {
         child: Row(
           children: [
             Builder(
-              builder: (ctx) => capsule(
-                CircleBtn(
-                  icon: Icons.notes_rounded,
-                  size: 44,
-                  tooltip: '对话列表',
-                  onTap: () => Scaffold.of(ctx).openDrawer(),
-                ),
+              // 插件给了 iconButton 样式时，按钮自己画底；外面那层固定圆形的玻璃不能再套，
+              // 否则直角按钮背后会透出一圈圆影。
+              builder: (ctx) => StyleBuilder(
+                component: StyleComponent.iconButton,
+                builder: (context, style) {
+                  final button = CircleBtn(
+                    icon: Icons.notes_rounded,
+                    iconKey: AppIconKey.navMenu,
+                    size: 44,
+                    tooltip: '对话列表',
+                    onTap: () => Scaffold.of(ctx).openDrawer(),
+                  );
+                  return style == null ? capsule(button) : button;
+                },
               ),
             ),
             if (!plain) const SizedBox(width: 8),
@@ -444,6 +474,7 @@ class _TopBar extends ConsumerWidget {
             if (source.isDemo && chat == null) ...[
               if (!plain) const SizedBox(width: 8),
               capsule(
+                component: StyleComponent.chip,
                 Pressable(
                   onTap: () => showSettings(context),
                   child: Container(
@@ -546,7 +577,7 @@ class _HomeHero extends ConsumerWidget {
                         fontSize: Tok.groupSize,
                         letterSpacing: 2,
                         height: 1.55,
-                        color: t.label,
+                        color: t.pageLabel,
                       ),
                     ),
                   ),
@@ -560,7 +591,7 @@ class _HomeHero extends ConsumerWidget {
                       locale: zhLocale,
                       fontSize: Tok.captionSize,
                       letterSpacing: 1,
-                      color: t.label3,
+                      color: t.pageLabel2Override ?? t.label3,
                     ),
                   ),
                 ],
@@ -597,39 +628,50 @@ class _ModeChips extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Tok.of(context);
-    Widget chip(IconData icon, String label, VoidCallback onTap) => Pressable(
-      onTap: onTap,
-      child: FinishBox(
-        control: FinishControl.chip,
-        radius: Tok.textChipRadius,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: Tok.chipInset, vertical: 8),
-          decoration: BoxDecoration(
-            color: t.finish == Finish.plain ? t.fill2 : null,
-            borderRadius: BorderRadius.circular(Tok.textChipRadius),
-            border: finishBorder(t),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: Tok.smallIconSize, color: t.label2),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(fontSize: Tok.actionSize, color: t.label),
+    Widget chip(String iconKey, IconData icon, String label, VoidCallback onTap) => StyleBuilder(
+      component: StyleComponent.chip,
+      builder: (context, style) {
+        final fg = style?.fg ?? t.label;
+        Widget row = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppIcon(iconKey, fallback: icon, size: Tok.smallIconSize, color: style?.fg ?? t.label2),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: TextStyle(fontSize: Tok.actionSize, color: fg),
+            ),
+          ],
+        );
+        if (style?.textStyle case final ts?) row = DefaultTextStyle.merge(style: ts, child: row);
+        if (style?.fg case final fg?) row = IconTheme.merge(data: IconThemeData(color: fg), child: row);
+        return Pressable(
+          onTap: onTap,
+          child: FinishBox(
+            control: FinishControl.chip,
+            radius: style?.radius?.topLeft.x ?? Tok.textChipRadius,
+            child: Container(
+              padding: style?.padding ?? const EdgeInsets.symmetric(horizontal: Tok.chipInset, vertical: 8),
+              decoration: BoxDecoration(
+                color: style?.bg ?? (t.finish == Finish.plain ? t.fill2 : null),
+                borderRadius: style?.radius ?? BorderRadius.circular(Tok.textChipRadius),
+                border: style != null && style.hasBorder ? style.border : finishBorder(t),
+                boxShadow: style != null && style.hasShadow ? style.shadow : null,
+                image: style?.image,
               ),
-            ],
+              child: row,
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: [
-          chip(Icons.chat_bubble_outline_rounded, '陪我聊', () => ref.read(genProvider.notifier).openCompanion()),
+          chip(AppIconKey.chatCompanion, Icons.chat_bubble_outline_rounded, '陪我聊', () => ref.read(genProvider.notifier).openCompanion()),
           const SizedBox(width: 8),
-          chip(Icons.auto_stories_outlined, '演故事', () => showLibrarySheet(context)),
+          chip(AppIconKey.chatStory, Icons.auto_stories_outlined, '演故事', () => showLibrarySheet(context)),
         ],
       ),
     );

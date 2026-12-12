@@ -204,12 +204,9 @@ class PetSheet extends ConsumerWidget {
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref, PetInfo pet) async {
-    final t = Tok.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: t.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.cardCorner)),
+      builder: (ctx) => AppDialog(
         title: Text('删除「${pet.name}」？'),
         actions: [
           SecondaryButton(label: '取消', onTap: () => Navigator.pop(ctx)),

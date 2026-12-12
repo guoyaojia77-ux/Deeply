@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../core/config.dart';
 import '../net/api_client.dart';
+import '../pay/pay_api.dart';
 import 'session.dart';
 import 'site_api.dart';
 import 'site_core.dart';
@@ -317,6 +318,32 @@ class AuthNotifier extends Notifier<Session?> {
       _reportSyncError(e);
     }
   }
+
+  /// 在线充值下单（套餐直充）。
+  ///
+  /// 和兑换码一样，只有账号密码登录、手里有站点凭证时才知道「充给谁」；
+  /// 只贴了 sk- 钥匙的登录方式进不了账号钱包。
+  Future<PayOrder> createPackageOrder(PayTier tier, String channel) async {
+    final cur = state;
+    if (cur == null || !cur.hasCredential) {
+      throw ApiException(
+        cur == null ? '先登录站点账户再充值' : '当前是「只填 API 钥匙」状态，在线充值进不了这个账号',
+        fixHint: '用账号密码登录站点后，在线支付才会进账号钱包',
+      );
+    }
+    final j = await _withAuthRetry(
+      (s) => _api.createPackageOrder(bearer: s.accessToken, tier: tier.id, channel: channel),
+    );
+    final order = PayOrder.fromGateway(j, tier);
+    if (order.tradeNo.isEmpty || order.payUrl.isEmpty) {
+      throw ApiException('下单没拿到收银台', fixHint: '网关原始返回：${jsonEncode(j)}');
+    }
+    return order;
+  }
+
+  /// 查一笔充值单的状态。
+  Future<PayStatus> checkPackageOrder(String tradeNo) async =>
+      payStatusOf(await _api.packageOrderStatus(tradeNo));
 
   /// 只刷新额度，给余额那一行用。
   ///

@@ -22,6 +22,7 @@ import '../data/models.dart';
 import '../ext/ext_sheets.dart';
 import '../image/image_studio.dart';
 import '../kernel/api.dart';
+import '../kernel/icons.dart';
 import '../kernel/slots.dart';
 import '../pets/pet_sheet.dart';
 import '../settings/settings_sheet.dart';
@@ -350,24 +351,16 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
       }
     }
 
-    Widget item(IconData icon, String label, VoidCallback onTap) =>
-        SheetListRow(icon: icon, title: label, onTap: onTap, chevron: false);
+    Widget item(String iconKey, IconData icon, String label, VoidCallback onTap) => SheetListRow(
+      leading: AppIcon(iconKey, fallback: icon, size: Tok.rowIconSize, color: t.label2),
+      title: label,
+      onTap: onTap,
+      chevron: false,
+    );
 
     final r = BorderRadius.horizontal(right: Radius.circular(t.cardCorner));
-    return Drawer(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      width: min(310, MediaQuery.sizeOf(context).width * .82),
-      shape: RoundedRectangleBorder(borderRadius: r),
-      child: FinishBox(
-        borderRadius: r,
-        control: FinishControl.drawer,
-        child: PageBackdrop(
-          tokens: t,
-          borderRadius: r,
-          overlay: t.finish != Finish.plain,
-          child: SafeArea(
-            child: Column(
+    final drawerBody = SafeArea(
+      child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
@@ -388,22 +381,22 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                   padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   spacing: 4,
                 ),
-                item(Icons.add_rounded, '新对话', () {
+                item(AppIconKey.chatNew, Icons.add_rounded, '新对话', () {
                   Navigator.pop(context);
                   ref.read(currentChatProvider.notifier).open(null);
                 }),
-                item(Icons.auto_stories_outlined, '演故事', () {
+                item(AppIconKey.chatStory, Icons.auto_stories_outlined, '演故事', () {
                   Navigator.pop(context);
                   showLibrarySheet(context);
                 }),
-                item(Icons.pets_outlined, '宠物', () {
+                item(AppIconKey.chatPet, Icons.pets_outlined, '宠物', () {
                   Navigator.pop(context);
                   showPetSheet(context);
                 }),
-                item(Icons.image_outlined, '画图工作台', () {
+                item(AppIconKey.chatImage, Icons.image_outlined, '画图工作台', () {
                   openImageStudio(context, closeCurrent: true);
                 }),
-                item(Icons.extension_outlined, '技能与插件', () {
+                item(AppIconKey.chatPlugins, Icons.extension_outlined, '技能与插件', () {
                   Navigator.pop(context);
                   showSkillSheet(context);
                 }),
@@ -466,7 +459,7 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                             padding: const EdgeInsets.fromLTRB(Tok.rowInset, 12, 12, 0),
                             child: Row(
                               children: [
-                                Text('最近', style: t.sectionLabelStyle),
+                                Text('最近', style: t.pageSectionStyle),
                                 const Spacer(),
                                 Semantics(
                                   button: true,
@@ -521,16 +514,59 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                   spacing: 4,
                 ),
                 const SizedBox(height: 4), // 不画通栏线
-                item(Icons.settings_outlined, '设置', () {
+                item(AppIconKey.navSettings, Icons.settings_outlined, '设置', () {
                   Navigator.pop(context);
                   showSettings(context);
                 }),
                 const SizedBox(height: 8),
               ],
             ),
-          ),
-        ),
-      ),
+        );
+
+    return StyleBuilder(
+      component: StyleComponent.drawer,
+      builder: (context, style) {
+        final radius = style?.radius ?? r;
+        Widget panel;
+        if (style == null) {
+          panel = FinishBox(
+            borderRadius: radius,
+            control: FinishControl.drawer,
+            child: PageBackdrop(
+              tokens: t,
+              borderRadius: radius,
+              overlay: t.finish != Finish.plain,
+              child: drawerBody,
+            ),
+          );
+        } else {
+          Widget body = drawerBody;
+          if (style.padding case final pad?) body = Padding(padding: pad, child: body);
+          if (style.textStyle case final ts?) body = DefaultTextStyle.merge(style: ts, child: body);
+          if (style.fg case final fg?) {
+            body = IconTheme.merge(data: IconThemeData(color: fg), child: body);
+            body = ComponentFg(color: fg, child: body);
+          }
+          panel = Container(
+            decoration: BoxDecoration(
+              color: style.bg ?? t.bg,
+              image: style.image,
+              borderRadius: radius,
+              border: style.hasBorder ? style.border : null,
+              boxShadow: style.hasShadow ? style.shadow : null,
+            ),
+            child: body,
+          );
+          panel = applyComponentBlur(child: panel, blur: style.blur, borderRadius: radius);
+        }
+        return Drawer(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          width: min(310, MediaQuery.sizeOf(context).width * .82),
+          shape: RoundedRectangleBorder(borderRadius: radius),
+          child: panel,
+        );
+      },
     );
   }
 }

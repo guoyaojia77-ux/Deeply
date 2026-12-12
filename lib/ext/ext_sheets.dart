@@ -196,9 +196,7 @@ class _SkillSheetState extends ConsumerState<_SkillSheet> {
     final t = Tok.of(context);
     return showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: t.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.cardCorner)),
+      builder: (ctx) => AppDialog(
         title: Text('粘贴技能', style: t.dialogTitleStyle),
         content: TextField(
           controller: ctl,

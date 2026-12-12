@@ -231,9 +231,7 @@ class _NameDialogState extends State<_NameDialog> {
       if (text.isNotEmpty) Navigator.pop(context, text);
     }
 
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.cardCorner)),
-      backgroundColor: t.card,
+    return AppDialog(
       title: Text(widget.title, style: t.dialogTitleStyle),
       content: TextField(
         controller: _name,

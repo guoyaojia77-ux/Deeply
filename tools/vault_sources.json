@@ -51,5 +51,7 @@
   "mem_tool_memory_search": "（示例文本：正式版内容不公开）",
   "mem_tool_history_search": "（示例文本：正式版内容不公开）",
   "mem_tool_knowledge_search": "（示例文本：正式版内容不公开）",
-  "mem_inject_header": "（示例文本：正式版内容不公开）"
+  "mem_inject_header": "（示例文本：正式版内容不公开）",
+  "mem_branch_inject_header": "（示例文本：正式版内容不公开）",
+  "mem_tool_memory_branch": "（示例文本：正式版内容不公开）"
 }

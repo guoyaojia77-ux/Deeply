@@ -149,3 +149,25 @@ Map<String, dynamic> chatBackupJson(Chat chat) => chat.toJson()
   ..remove('kbSyncedThrough')
   ..remove('kbFollowFrom')
   ..remove('rememberedThrough');
+
+/// 迁移可回退（v1.4）：旧档案迁成「概要」分支后，需要时可以退回迁移前的平铺档案。
+/// 做法是归档除「概要」外的所有分支，再把最早一版（迁移前的原文）写回概要；每一步都是新版本，仍可再撤销。
+Future<bool> rollbackProfileBranches(MemoryStore store, String scope) async {
+  final history = await store.profileHistory(scope);
+  if (history.isEmpty) return false;
+  final original = history.last.text;
+  var profile = history.first;
+  for (final branch in profile.activeBranches.where((branch) => branch.id != MemoryBranch.overviewId).toList()) {
+    final result = await store.commit([
+      BranchOp(scope: scope, action: 'archive', branch: branch.id, basedOnVersion: profile.version),
+    ], origin: 'user');
+    if (result.rejected.isNotEmpty) return false;
+    final next = await store.profile(scope);
+    if (next == null) return false;
+    profile = next;
+  }
+  final result = await store.commit([
+    ProfileOp(scope: scope, text: original, basedOnVersion: profile.version),
+  ], origin: 'user');
+  return result.rejected.isEmpty;
+}

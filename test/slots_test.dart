@@ -14,6 +14,7 @@ import 'package:pocket_tavern/chat/chat_screen.dart';
 import 'package:pocket_tavern/chat/composer.dart';
 import 'package:pocket_tavern/chat/message_view.dart';
 import 'package:pocket_tavern/chat/model_popover.dart';
+import 'package:pocket_tavern/core/edge.dart';
 import 'package:pocket_tavern/core/settings.dart';
 import 'package:pocket_tavern/core/sheet.dart';
 import 'package:pocket_tavern/core/tokens.dart';
@@ -665,6 +666,48 @@ void main() {
     expect(find.text('中转站额度'), findsOneWidget);
     expect(pickerCtx?['chatId'], 'chat-a');
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('EdgeReporter 在 composerTopProvider 先销毁时不抛 ValueNotifier 已销毁异常，存活时卸载归零', (tester) async {
+    // 1. 容器存活时：绘制上报 y 坐标，卸载后回写 null
+    final liveContainer = ProviderContainer();
+    addTearDown(liveContainer.dispose);
+    final liveNotifier = liveContainer.read(composerTopProvider);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.only(top: 120),
+            child: EdgeReporter(notifier: liveNotifier, child: const SizedBox(height: 40)),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(liveNotifier.value, 120.0);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(liveNotifier.value, isNull);
+
+    // 2. 容器先 dispose、Widget 后卸载（detach 触发帧后回调）：绝不抛错
+    final disposedContainer = ProviderContainer();
+    final disposedNotifier = disposedContainer.read(composerTopProvider);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.only(top: 80),
+            child: EdgeReporter(notifier: disposedNotifier, child: const SizedBox(height: 40)),
+          ),
+        ),
+      ),
+    );
+    disposedContainer.dispose();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(tester.takeException(), isNull);
   });
 
   // 视觉自查截图：运行 `$env:V2_SHOTS='1'; flutter test test/slots_test.dart test/ui_schema_test.dart` 生成 docs/整合/截图-v2/

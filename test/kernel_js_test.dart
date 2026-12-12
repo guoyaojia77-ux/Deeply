@@ -26,6 +26,7 @@ import 'package:pocket_tavern/data/chat_store.dart';
 import 'package:pocket_tavern/data/models.dart';
 import 'package:pocket_tavern/ext/skill_pack.dart';
 import 'package:pocket_tavern/ext/theme_pack.dart';
+import 'package:pocket_tavern/pets/pet_pack.dart';
 import 'package:pocket_tavern/kernel/api.dart';
 import 'package:pocket_tavern/kernel/builtin/models.dart';
 import 'package:pocket_tavern/kernel/kernel.dart';
@@ -66,6 +67,7 @@ void main() {
         chatFileProvider.overrideWithValue(_ChatFile(dir)),
         skillStoreProvider.overrideWithValue(SkillStore(dir, {})),
         themeStoreProvider.overrideWithValue(ThemeStore(dir, {})),
+        petStoreProvider.overrideWithValue(PetStore(Directory('${dir.path}/pets'))),
         usesSiteProvider.overrideWithValue(false),
         modelSourceProvider.overrideWithValue(source),
         modelListProvider.overrideWith((_) async => [defaultModel, 'probe-model']),
@@ -352,6 +354,39 @@ deeply.commands.handle('memory-probe', async () => {
     expect(find.textContaining('睡前模式：'), findsNothing);
     final menuOff = await tester.runAsync(() => collectSlotMenuItems(kernel.slots, SlotId.composerPlus, const {}));
     expect(menuOff!.map((m) => m.label), isNot(contains('关掉睡前模式')));
+  });
+
+  // 实践验收（作者 2026-12-11）：彩虹猫主题插件（plugins/rainbow-cat）只靠导入，要能把整个软件换成像素彩虹猫。
+  // 插件逐项尝试并把结果写进存储；这里断言每一项都生效。失败时打印宿主原话——那就是宿主还缺的能力。
+  testWidgets('验收：彩虹猫插件导入后每一项改造都生效', (tester) async {
+    Object? check;
+    await tester.runAsync(() async {
+      await bundled('rainbow-cat');
+      await eventually(() async =>
+        (check = await host.callHost('rainbow-cat', 'storage.get', {'key': 'rainbow-cat-check'})) != null);
+    });
+    final results = ((check as Map)['results'] as List).cast<Map>();
+    for (final r in results) {
+      // ignore: avoid_print
+      print('${r['ok'] == true ? '✓' : '✗'} ${r['name']}${r['ok'] == true ? '' : '  ←  ${r['error']}'}');
+    }
+    expect(results.where((r) => r['ok'] != true).map((r) => r['name']).toList(), isEmpty);
+  });
+
+  testWidgets('插件提供宠物：登记后可选、切换生效、停用后还原原来的宠物', (tester) async {
+    final before = container.read(settingsProvider).petId;
+    await tester.runAsync(() async {
+      await bundled('rainbow-cat');
+      await eventually(() async => container.read(settingsProvider).petId == 'rainbow-cat.rainbow-cat');
+      final list = await container.read(petStoreProvider).list();
+      expect(list.map((p) => p.id), contains('rainbow-cat.rainbow-cat'));
+      final pack = await container.read(petStoreProvider).load('rainbow-cat.rainbow-cat');
+      expect(pack, isNotNull);
+      await kernel.setEnabled('rainbow-cat', false);
+    });
+    expect(container.read(settingsProvider).petId, before);
+    final after = await tester.runAsync(() => container.read(petStoreProvider).list());
+    expect(after!.map((p) => p.id), isNot(contains('rainbow-cat.rainbow-cat')));
   });
 
   test('request.build 只能在选中来源内改模型，request.send 只改参数', () async {

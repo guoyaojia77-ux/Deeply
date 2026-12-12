@@ -225,7 +225,7 @@ final initialBookProvider = Provider<CharacterBook>(
 
 class BookNotifier extends Notifier<CharacterBook> {
   Timer? _t;
-  Future<void> _writing = Future.value();
+  Future<void>? _writing;
 
   @override
   CharacterBook build() {
@@ -304,8 +304,13 @@ class BookNotifier extends Notifier<CharacterBook> {
     _t?.cancel();
     final file = ref.read(characterFileProvider);
     final snapshot = state;
-    final write = _writing.then((_) => file.save(snapshot));
-    _writing = write.catchError((_) {});
+    final prev = _writing;
+    final write = prev == null ? Future<void>.sync(() => file.save(snapshot)) : prev.then((_) => file.save(snapshot));
+    late final Future<void> tail;
+    tail = write.then<void>((_) {}, onError: (Object _, StackTrace _) {}).whenComplete(() {
+      if (identical(_writing, tail)) _writing = null;
+    });
+    _writing = tail;
     return write;
   }
 

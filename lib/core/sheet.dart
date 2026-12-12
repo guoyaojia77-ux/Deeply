@@ -84,6 +84,43 @@ class SheetSurface extends StatelessWidget {
   }
 }
 
+/// 弹出菜单的面板：有 `menu` 样式时换底/描边/圆角/阴影，没有就还是原来的 [SheetSurface]。
+class MenuSurface extends StatelessWidget {
+  const MenuSurface({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tok.of(context);
+    return StyleBuilder(
+      component: StyleComponent.menu,
+      builder: (context, style) {
+        if (style == null) return SheetSurface(inset: true, child: child);
+        final radius = style.radius ?? BorderRadius.circular(t.cardCorner);
+        Widget content = child;
+        if (style.padding case final pad?) content = Padding(padding: pad, child: content);
+        if (style.textStyle case final ts?) content = DefaultTextStyle.merge(style: ts, child: content);
+        if (style.fg case final fg?) {
+          content = IconTheme.merge(data: IconThemeData(color: fg), child: content);
+          content = ComponentFg(color: fg, child: content);
+        }
+        Widget panel = Container(
+          decoration: BoxDecoration(
+            color: style.bg ?? t.card,
+            image: style.image,
+            borderRadius: radius,
+            border: style.hasBorder ? style.border : null,
+            boxShadow: style.hasShadow ? style.shadow : null,
+          ),
+          child: content,
+        );
+        panel = applyComponentBlur(child: panel, blur: style.blur, borderRadius: radius);
+        return panel;
+      },
+    );
+  }
+}
+
 /// 卡片页顶部：把手 + 标题 + 右侧按钮。
 class SheetHeader extends StatelessWidget {
   const SheetHeader({
@@ -153,6 +190,40 @@ class SheetSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Tok.of(context);
+    Widget buildCard(ComponentStyle? style) {
+      final radius = style?.radius ?? BorderRadius.circular(t.cardCorner);
+      final bg = style?.bg ?? t.card;
+      final border = style != null && style.hasBorder
+          ? style.border
+          : (t.lightStrength == 0 ? Border.all(color: t.sep, width: .5) : null);
+      final pad = style?.padding ?? EdgeInsets.all(padding);
+      final shadow = style != null && style.hasShadow ? style.shadow : null;
+      Widget inner = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+      if (style?.textStyle case final ts?) inner = DefaultTextStyle.merge(style: ts, child: inner);
+      if (style?.fg case final fg?) {
+        inner = IconTheme.merge(data: IconThemeData(color: fg), child: inner);
+        inner = ComponentFg(color: fg, child: inner);
+      }
+      Widget box = Container(
+        padding: pad,
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: radius,
+          border: border,
+          boxShadow: shadow,
+          image: style?.image,
+        ),
+        child: inner,
+      );
+      box = applyComponentBlur(child: box, blur: style?.blur, borderRadius: radius);
+      return FinishBox(
+        borderRadius: radius,
+        opaque: true,
+        control: FinishControl.chip,
+        child: box,
+      );
+    }
+
     return Padding(
       padding: EdgeInsets.only(bottom: flat ? 8 : 24),
       child: Column(
@@ -161,39 +232,19 @@ class SheetSection extends StatelessWidget {
           if (title != null)
             Padding(
               padding: const EdgeInsets.only(left: 4, bottom: 8),
-              child: Text(title!, style: t.sectionLabelStyle),
+              child: Text(title!, style: t.pageSectionStyle),
             ),
           if (flat)
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children)
           else
             StyleBuilder(
-              component: StyleComponent.card,
-              builder: (context, style) {
-                final radius = style?.radius ?? BorderRadius.circular(t.cardCorner);
-                final bg = style?.bg ?? t.card;
-                final border = style != null && style.hasBorder
-                    ? style.border
-                    : (t.lightStrength == 0 ? Border.all(color: t.sep, width: .5) : null);
-                final pad = style?.padding ?? EdgeInsets.all(padding);
-                final shadow = style != null && style.hasShadow ? style.shadow : null;
-                Widget inner = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
-                if (style?.textStyle case final ts?) inner = DefaultTextStyle.merge(style: ts, child: inner);
-                Widget box = Container(
-                  padding: pad,
-                  decoration: BoxDecoration(
-                    color: bg,
-                    borderRadius: radius,
-                    border: border,
-                    boxShadow: shadow,
-                  ),
-                  child: inner,
-                );
-                box = applyComponentBlur(child: box, blur: style?.blur, borderRadius: radius);
-                return FinishBox(
-                  borderRadius: radius,
-                  opaque: true,
-                  control: FinishControl.chip,
-                  child: box,
+              component: StyleComponent.section,
+              builder: (context, sectionStyle) {
+                if (sectionStyle != null) return buildCard(sectionStyle);
+                // 兼容旧主题：没有 section 样式时仍读 card 样式（原来设置页分组卡就是这么接的）。
+                return StyleBuilder(
+                  component: StyleComponent.card,
+                  builder: (context, cardStyle) => buildCard(cardStyle),
                 );
               },
             ),
@@ -241,82 +292,111 @@ class SheetListRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tok.of(context);
-    final titleColor = danger ? t.seal : (enabled ? t.label : t.label3);
-    final iconColor = danger ? t.seal : (enabled ? t.label2 : t.label3);
-    final firstLineHeight = MediaQuery.textScalerOf(context).scale(Tok.bodySize) * Tok.rowTitleHeight;
-    final row = Padding(
-      padding: EdgeInsets.fromLTRB(horizontalPadding + indent, 12, horizontalPadding, 12),
-      child: LayoutBuilder(
-        builder: (context, box) => Row(
-          crossAxisAlignment: subtitle == null ? CrossAxisAlignment.center : CrossAxisAlignment.start,
-          children: [
-            if (icon != null || leading != null) ...[
-              ConstrainedBox(
-                constraints: BoxConstraints(minWidth: Tok.rowIconSize, minHeight: firstLineHeight),
-                child: Center(
-                  widthFactor: 1,
-                  heightFactor: 1,
-                  child: leading ?? Icon(icon, size: Tok.rowIconSize, color: iconColor),
-                ),
-              ),
-              const SizedBox(width: Tok.rowIconGap),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.rowTitleStyle.copyWith(color: titleColor),
-                  ),
-                  if (subtitle != null)
-                    Text(
-                      subtitle!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: enabled ? t.rowSubtitleStyle : t.rowSubtitleStyle.copyWith(color: t.label3),
+    return StyleBuilder(
+      component: StyleComponent.listRow,
+      builder: (context, style) {
+        final t = Tok.of(context);
+        // 外层（抽屉 / 菜单）给了 fg 时，没有自己样式的列表行也跟着变色。
+        final fg = style?.fg ?? ComponentFg.of(context);
+        final titleColor = danger ? t.seal : (enabled ? (fg ?? t.label) : t.label3);
+        final iconColor = danger ? t.seal : (enabled ? (fg ?? t.label2) : t.label3);
+        final firstLineHeight = MediaQuery.textScalerOf(context).scale(Tok.bodySize) * Tok.rowTitleHeight;
+        final row = Padding(
+          padding: style?.padding ??
+              EdgeInsets.fromLTRB(horizontalPadding + indent, 12, horizontalPadding, 12),
+          child: LayoutBuilder(
+            builder: (context, box) => Row(
+              crossAxisAlignment: subtitle == null ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+              children: [
+                if (icon != null || leading != null) ...[
+                  ConstrainedBox(
+                    constraints: BoxConstraints(minWidth: Tok.rowIconSize, minHeight: firstLineHeight),
+                    child: Center(
+                      widthFactor: 1,
+                      heightFactor: 1,
+                      child: leading ?? Icon(icon, size: Tok.rowIconSize, color: iconColor),
                     ),
+                  ),
+                  const SizedBox(width: Tok.rowIconGap),
                 ],
-              ),
-            ),
-            if (value != null)
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: box.maxWidth * .65),
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Text(
-                    value!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
-                    style: t.rowValueStyle,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.rowTitleStyle.copyWith(color: titleColor),
+                      ),
+                      if (subtitle != null)
+                        Text(
+                          subtitle!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: enabled
+                              ? t.rowSubtitleStyle.copyWith(color: fg)
+                              : t.rowSubtitleStyle.copyWith(color: t.label3),
+                        ),
+                    ],
                   ),
                 ),
-              ),
-            if (trailing != null)
-              trailing!
-            else if (selected && selectionPill)
-              Container(
-                margin: const EdgeInsets.only(left: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: t.fill2,
-                  borderRadius: BorderRadius.circular(Tok.chipRadius),
-                ),
-                child: Icon(Icons.check_rounded, size: Tok.smallIconSize, color: t.accent),
-              )
-            else if (selected)
-              Icon(Icons.check_rounded, size: Tok.rowIconSize, color: t.accent)
-            else if (onTap != null && chevron)
-              Icon(Icons.chevron_right_rounded, size: Tok.rowIconSize, color: t.label3),
-          ],
-        ),
-      ),
+                if (value != null)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: box.maxWidth * .65),
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Text(
+                        value!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        style: t.rowValueStyle.copyWith(color: fg),
+                      ),
+                    ),
+                  ),
+                if (trailing != null)
+                  trailing!
+                else if (selected && selectionPill)
+                  Container(
+                    margin: const EdgeInsets.only(left: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: t.fill2,
+                      borderRadius: BorderRadius.circular(Tok.chipRadius),
+                    ),
+                    child: Icon(Icons.check_rounded, size: Tok.smallIconSize, color: t.accent),
+                  )
+                else if (selected)
+                  Icon(Icons.check_rounded, size: Tok.rowIconSize, color: t.accent)
+                else if (onTap != null && chevron)
+                  Icon(Icons.chevron_right_rounded, size: Tok.rowIconSize, color: t.label3),
+              ],
+            ),
+          ),
+        );
+        Widget body = row;
+        if (style != null) {
+          body = Container(
+            decoration: BoxDecoration(
+              color: style.bg,
+              image: style.image,
+              borderRadius: style.radius,
+              border: style.hasBorder ? style.border : null,
+              boxShadow: style.hasShadow ? style.shadow : null,
+            ),
+            child: body,
+          );
+          if (style.textStyle case final ts?) body = DefaultTextStyle.merge(style: ts, child: body);
+          if (style.fg case final fg?) {
+            body = IconTheme.merge(data: IconThemeData(color: fg), child: body);
+            body = ComponentFg(color: fg, child: body);
+          }
+          body = applyComponentBlur(child: body, blur: style.blur, borderRadius: style.radius);
+        }
+        return onTap == null && onLongPress == null ? body : Pressable(onTap: onTap, onLongPress: onLongPress, child: body);
+      },
     );
-    return onTap == null && onLongPress == null ? row : Pressable(onTap: onTap, onLongPress: onLongPress, child: row);
   }
 }
 

@@ -1,6 +1,7 @@
-﻿import '../../agent/card_parser.dart';
+import '../../agent/card_parser.dart';
 import '../../data/models.dart';
 import '../../kernel/memory_api.dart';
+import 'branches.dart';
 
 final _inlineKey = RegExp(r'\b(?:sk-|AIza|gh[pousr]_|xox[baprs]-)[A-Za-z0-9_-]{8,}');
 
@@ -9,15 +10,18 @@ bool isMemoryMessage(Msg message) =>
 
 String memoryMessageText(Msg message) {
   final raw = message.toPromptMessage().content.replaceAll(_inlineKey, '［已隐藏］');
-  if (message.role != 'assistant') return raw;
-  final text = StringBuffer();
-  var start = 0;
-  for (final card in parseActionCards(raw)) {
-    text.write(raw.substring(start, card.start));
-    start = card.end;
+  if (message.role == 'assistant') {
+    final text = StringBuffer();
+    var start = 0;
+    for (final card in parseActionCards(raw)) {
+      text.write(raw.substring(start, card.start));
+      start = card.end;
+    }
+    text.write(raw.substring(start));
+    return stripBranchMarkers(text.toString()).trim();
   }
-  text.write(raw.substring(start));
-  return text.toString().trim();
+  final images = message.images.isEmpty ? '' : '\n［图片 ${message.images.length} 张］';
+  return '$raw$images';
 }
 
 List<({String id, String role, String text, DateTime at})> memoryIndex(Chat chat) => [

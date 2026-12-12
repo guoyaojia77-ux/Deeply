@@ -175,6 +175,34 @@ ThemeScheme _scheme(
   );
 }
 
+/// 主题 JSON 的字段检查：不认识的字段点名报错，不悄悄丢（背景图写错层就是这样没生效的）。
+List<String> themeProblems(Map<String, dynamic> j) {
+  const modeKeys = {..._keys, 'aurora', 'wash', 'background', 'dim', 'onAccent'};
+  final topKeys = {
+    'type', 'id', 'name', 'author', 'version', 'light', 'dark', 'finish', 'wash',
+    'palette', 'themeMode', 'fontSize', 'motion', 'auroraEnabled', 'accent', 'appearance',
+    ...const Appearance().toJson().keys,
+  };
+  final out = <String>[];
+  for (final k in j.keys) {
+    if (!topKeys.contains(k)) {
+      out.add(modeKeys.contains(k) ? '主题字段 $k 要写在 light / dark 里面' : '主题不支持字段 $k');
+    }
+  }
+  for (final mode in ['light', 'dark']) {
+    final m = j[mode];
+    if (m == null) continue;
+    if (m is! Map) {
+      out.add('$mode 要写成对象');
+      continue;
+    }
+    for (final k in m.keys) {
+      if (!modeKeys.contains(k)) out.add('$mode 不支持字段 $k（可用：${modeKeys.join('、')}）');
+    }
+  }
+  return out;
+}
+
 ThemePack parseTheme(Map<String, dynamic> j, {required String id, required String dir}) {
   final l = appearanceMap(j['light']);
   final d = appearanceMap(j['dark']);
@@ -206,11 +234,16 @@ class ThemeStore {
   ThemeStore(this.dir, this.packs);
   final Directory dir;
   final Map<String, ThemePack> packs;
-  Future<void> _pending = Future.value();
+  Future<void>? _pending;
 
   Future<T> _serialize<T>(Future<T> Function() operation) {
-    final next = _pending.then((_) => operation());
-    _pending = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    final prev = _pending;
+    final next = prev == null ? Future<T>.sync(operation) : prev.then((_) => operation());
+    late final Future<void> tail;
+    tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {}).whenComplete(() {
+      if (identical(_pending, tail)) _pending = null;
+    });
+    _pending = tail;
     return next;
   }
 

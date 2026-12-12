@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0.15" y2="1">
+      <stop offset="0%" stop-color="#C8DCF4"/>
+      <stop offset="38%" stop-color="#DCE9F7"/>
+      <stop offset="72%" stop-color="#E8F0F8"/>
+      <stop offset="100%" stop-color="#D4DFEC"/>
+    </linearGradient>
+    <linearGradient id="mist" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="68%" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#EEF4FA" stop-opacity="0.78"/>
+    </linearGradient>
+    <linearGradient id="bark" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#F7F9FC"/>
+      <stop offset="52%" stop-color="#E4EAF0"/>
+      <stop offset="100%" stop-color="#A8B2BD"/>
+    </linearGradient>
+    <linearGradient id="barkDark" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#D7DFE8"/>
+      <stop offset="100%" stop-color="#8B96A3"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="390" height="844" fill="url(#sky)"/>
+
+  <!-- Distant soft winter hills & misty treeline -->
+  <path d="M0 640 Q95 608 195 632 T390 622 L390 844 L0 844 Z" fill="#CFDCE9" opacity="0.55"/>
+  <path d="M0 705 Q120 676 245 702 T390 690 L390 844 L0 844 Z" fill="#C4D3E2" opacity="0.45"/>
+
+  <!-- Delicate background twigs -->
+  <g stroke="#8E9BAC" stroke-linecap="round" fill="none" opacity="0.42">
+    <path d="M160 220 Q105 140 42 75" stroke-width="2.2"/>
+    <path d="M122 162 Q82 150 38 158" stroke-width="1.3"/>
+    <path d="M180 260 Q255 170 342 82" stroke-width="2.4"/>
+    <path d="M235 194 Q282 180 356 168" stroke-width="1.4"/>
+    <path d="M258 168 Q276 112 315 48" stroke-width="1.3"/>
+    <path d="M196 310 Q278 240 370 198" stroke-width="1.8"/>
+    <path d="M150 340 Q82 288 18 258" stroke-width="1.8"/>
+    <path d="M165 490 Q98 446 28 456" stroke-width="2.0"/>
+    <path d="M182 548 Q265 496 368 470" stroke-width="2.0"/>
+    <path d="M150 590 Q86 560 12 586" stroke-width="1.6"/>
+  </g>
+
+  <!-- Secondary snow-dusted branches -->
+  <g stroke="#FFFFFF" stroke-linecap="round" fill="none" opacity="0.72">
+    <path d="M161 218 Q106 138 43 73" stroke-width="1.5"/>
+    <path d="M181 258 Q256 168 343 80" stroke-width="1.6"/>
+    <path d="M196 308 Q278 238 370 196" stroke-width="1.3"/>
+    <path d="M165 488 Q98 444 28 454" stroke-width="1.5"/>
+    <path d="M182 546 Q265 494 368 468" stroke-width="1.4"/>
+  </g>
+
+  <!-- Main birch tree trunk and primary forks -->
+  <path d="M132 844 C144 740 156 640 162 540 C166 472 162 418 148 348 C134 280 94 202 22 96 L40 84 C110 184 152 262 170 336 C188 262 224 192 292 102 L306 114 C244 202 206 276 192 362 C188 418 190 478 194 548 C200 648 206 742 214 844 Z" fill="url(#bark)"/>
+
+  <!-- Upper left snow fork -->
+  <path d="M108 228 C78 196 42 168 0 144 L0 126 C48 152 88 182 120 216 Z" fill="url(#bark)"/>
+  <!-- Upper right snow fork -->
+  <path d="M214 236 C252 200 296 166 364 134 L372 146 C308 178 264 212 226 248 Z" fill="url(#barkDark)" opacity="0.88"/>
+
+  <!-- Birch bark horizontal markings -->
+  <g fill="#5C6673" opacity="0.45">
+    <rect x="160" y="388" width="16" height="3" rx="1.5"/>
+    <rect x="172" y="424" width="14" height="2.5" rx="1.2"/>
+    <rect x="158" y="468" width="22" height="3.5" rx="1.5"/>
+    <rect x="174" y="514" width="18" height="3" rx="1.5"/>
+    <rect x="162" y="560" width="20" height="3.5" rx="1.5"/>
+    <rect x="156" y="616" width="26" height="4" rx="2"/>
+    <rect x="172" y="662" width="22" height="3.5" rx="1.5"/>
+    <rect x="152" y="718" width="28" height="4.5" rx="2"/>
+    <rect x="168" y="772" width="24" height="4" rx="2"/>
+  </g>
+
+  <!-- Soft snow highlights on trunk -->
+  <path d="M138 844 C150 740 160 640 166 540 C170 472 166 418 152 348 C138 280 98 202 28 96" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.65"/>
+
+  <!-- Subtle falling snow specks -->
+  <g fill="#FFFFFF" opacity="0.68">
+    <circle cx="58" cy="196" r="2.2"/>
+    <circle cx="318" cy="242" r="2.5"/>
+    <circle cx="88" cy="378" r="1.8"/>
+    <circle cx="332" cy="408" r="2.0"/>
+    <circle cx="64" cy="534" r="2.2"/>
+    <circle cx="298" cy="596" r="1.8"/>
+    <circle cx="112" cy="680" r="2.4"/>
+    <circle cx="282" cy="316" r="1.6"/>
+  </g>
+
+  <rect width="390" height="844" fill="url(#mist)"/>
+</svg>

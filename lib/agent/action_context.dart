@@ -10,6 +10,7 @@ import '../ext/skill_pack.dart';
 import '../ext/theme_pack.dart';
 import '../llm/key_profiles.dart';
 import '../kernel/memory_api.dart';
+import '../plugins/host.dart';
 import 'action_settings.dart';
 
 String actionState(Ref ref, Chat chat, {List<({Library library, int count})> libraries = const [], List<String> attached = const []}) {
@@ -30,6 +31,7 @@ String actionState(Ref ref, Chat chat, {List<({Library library, int count})> lib
         for (final pack in packs)
           if (pack.isPlugin) pack.name,
       ],
+      '运行插件': _runtimePlugins(ref),
       '知识库': [for (final item in libraries) {'名称': item.library.name, '条数': item.count}],
       '当前知识库': [for (final item in libraries) if (attached.contains(item.library.id)) item.library.name],
       '角色': [for (final character in book.characters) character.name],
@@ -55,4 +57,15 @@ String _currentTheme(Ref ref) {
     }
   }
   return s.palette.title;
+}
+
+List<Map<String, Object?>> _runtimePlugins(Ref ref) {
+  try {
+    return [
+      for (final p in ref.read(pluginHostProvider).plugins.values)
+        {'id': p.id, '名称': p.manifest.name, '启用': p.enabled},
+    ];
+  } catch (_) {
+    return const [];
+  }
 }

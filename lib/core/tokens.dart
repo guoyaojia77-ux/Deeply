@@ -39,12 +39,14 @@ class Tok extends ThemeExtension<Tok> {
 
   static double roundedInset(double radius) => (radius * roundedInsetRatio).clamp(rowInset, double.infinity);
 
-  TextStyle get pageTitleStyle => TextStyle(fontSize: titleSize, fontWeight: FontWeight.w500, color: label);
+  TextStyle get pageTitleStyle => TextStyle(fontSize: titleSize, fontWeight: FontWeight.w500, color: pageLabel);
   TextStyle get compactTitleStyle => TextStyle(fontSize: bodyFontSize, fontWeight: FontWeight.w600, color: label);
   TextStyle get dialogTitleStyle => TextStyle(fontSize: groupSize, fontWeight: FontWeight.w600, color: label);
   TextStyle get fieldStyle => TextStyle(fontSize: actionSize, fontWeight: FontWeight.w400, color: label);
   TextStyle get sectionLabelStyle => TextStyle(fontSize: captionSize, fontWeight: FontWeight.w400, color: label2);
   TextStyle get rowSubtitleStyle => sectionLabelStyle.copyWith(height: 1.4);
+  /// 直接压在背景面（页面 / 抽屉 / 面板底）上的分组标题；卡片里面的字不用它。
+  TextStyle get pageSectionStyle => sectionLabelStyle.copyWith(color: pageLabel2);
   TextStyle get rowTitleStyle =>
       TextStyle(fontSize: bodySize, fontWeight: FontWeight.w400, color: label, height: rowTitleHeight);
   TextStyle get rowValueStyle => TextStyle(fontSize: actionSize, fontWeight: FontWeight.w400, color: label2);
@@ -120,6 +122,8 @@ class Tok extends ThemeExtension<Tok> {
     this.controlCornerOverride,
     this.bodySizeOverride,
     this.cardCornerOverride,
+    this.pageLabelOverride,
+    this.pageLabel2Override,
     required this.bg,
     required this.card,
     required this.label,
@@ -159,6 +163,12 @@ class Tok extends ThemeExtension<Tok> {
   double get cardCorner => cardCornerOverride ?? cardRadius + (appearance.roundness - .5) * 24;
   double get controlCorner => controlCornerOverride ?? controlRadius + (appearance.roundness - .5) * 16;
   final double? controlCornerOverride, cardCornerOverride, bodySizeOverride;
+
+  /// 背景面上的字色（页面标题、分组标题、首页诗句、侧边栏「最近」）。
+  /// 默认就是 label / label2；插件把背景换深、卡片仍浅时单独设它，两边都看得清。
+  final Color? pageLabelOverride, pageLabel2Override;
+  Color get pageLabel => pageLabelOverride ?? label;
+  Color get pageLabel2 => pageLabel2Override ?? label2;
   double get bodyFontSize => bodySizeOverride ?? bodySize;
   BorderRadius get cardTopCorners => BorderRadius.vertical(top: Radius.circular(cardCorner));
   Alignment get wallpaperAlignment => Alignment(appearance.wallpaperX * 2 - 1, appearance.wallpaperY * 2 - 1);

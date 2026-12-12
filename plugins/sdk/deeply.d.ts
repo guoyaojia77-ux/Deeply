@@ -2,6 +2,8 @@
 //
 // 2.3.0 的记忆 v1（2.3.0+40）只做加法：新增四个能力键、memory.changed 的完整载荷、
 // 四个拦截事件和 data.memory 的五个方法；既有类型与方法签名不动。
+// v1.4（16C）同样只做加法：Profile.branches 分支树、branch 操作、附图和 context 的
+// focusText / requestedBranches / branchIds；旧的 text 字段继续保留。
 //
 // 用法：把本文件放进插件项目，在 main.js 旁边放一份，编辑器里加
 //   /// <reference path="./deeply.d.ts" />
@@ -253,6 +255,16 @@ interface DeeplyEventMap {
   'message.added': DeeplyMessageAddedPayload;
   'message.deleted': { chatId: string; messageId: string };
   'character.switched': { chatId: string; characterId: string };
+  /** emit：任何宠物被「摸一摸」（1.2 秒内连点 ≥3 下，之后 1.1 秒内每点一下继续算）。 */
+  'pet.petting': {
+    /** 宠物 id（插件提供的宠物形如 `插件id.包id`）。 */
+    petId: string;
+    /** 宠物中心在屏幕上的逻辑像素坐标。 */
+    x: number;
+    y: number;
+    /** 本轮第几下，从 3 起；同一轮里继续点会继续加。 */
+    count: number;
+  };
   'settings.changed': { key: string; value: DeeplyJson };
   'capabilities.changed': {key: string};
   // 提交、撤销、迁移后发；2.3.0 的完整载荷见 DeeplyMemoryChangePayload（旧字段 chatId 仍保留）。
@@ -330,6 +342,9 @@ type DeeplyCapKey =
   | 'tools'
   | 'appearance.tokens'
   | 'appearance.components'
+  | 'appearance.icons'
+  | 'app.shell'
+  | 'app.pages'
   // ── 记忆 v1（2.3.0）：四项各自整块替换，权限 <key>.provide ──
   | 'memory.store'
   | 'memory.consolidate'
@@ -475,6 +490,18 @@ interface DeeplyMemSource {
   msgIds: string[];
 }
 
+/** 记忆卡附图（v1.4）。图片字节不在记录里，存在记忆库的 attachments 表；这里只有元数据和说明。 */
+interface DeeplyMemAttachment {
+  id: string;
+  name: string;
+  /** image/jpeg、image/png… */
+  mime: string;
+  /** 整理时写下的文字说明；注入时先注入它。 */
+  description: string;
+  /** 字节数，只用于显示。 */
+  bytes: number;
+}
+
 /** 一张记忆卡。不可变：改动会产生新 id 的新版本，supersedes 指向旧版本。 */
 interface DeeplyMemRecord {
   id: string;
@@ -494,6 +521,8 @@ interface DeeplyMemRecord {
   createdAt: number;
   /** auto / user / migrate / plugin:<id>。 */
   origin: string;
+  /** v1.4 附图。 */
+  attachments?: DeeplyMemAttachment[];
 }
 
 /** 章节：一段连续原文的摘要，只追加。fromMsgId..toMsgId（含两端）。 */
@@ -509,10 +538,35 @@ interface DeeplyEpisode {
   legacy: boolean;
 }
 
-/** 档案：每个 scope 一份，版本递增，历史可撤销。 */
+/** 分支的一次旧状态（v1.4）。 */
+interface DeeplyMemBranchVersion {
+  name: string;
+  summary: string;
+  text: string;
+  at: number;
+  origin: string;
+}
+
+/** 档案的一个分支（v1.4）。 */
+interface DeeplyMemBranch {
+  id: string;
+  name: string;
+  /** 一行摘要：目录里给模型看。 */
+  summary: string;
+  text: string;
+  /** 常驻：每轮全文注入。 */
+  pinned: boolean;
+  order: number;
+  archived: boolean;
+  history: DeeplyMemBranchVersion[];
+}
+
+/** 档案：每个 scope 一份，版本递增，历史可撤销。v1.4 起是分支树，text 是未归档分支拼出的只读视图。 */
 interface DeeplyMemProfile {
   scope: DeeplyMemScope;
+  /** 兼容视图；以 branches 为准。 */
   text: string;
+  branches: DeeplyMemBranch[];
   version: number;
   updatedAt: number;
   origin: string;
@@ -539,6 +593,8 @@ interface DeeplyAddMemOp {
   text: string;
   importance?: number;
   sources?: DeeplyMemSource[];
+  /** v1.4：附图元数据（图片本体先经 memory.store.putAttachment 存好）。整理器不产出。 */
+  attachments?: DeeplyMemAttachment[];
 }
 
 interface DeeplyUpdateMemOp {
@@ -550,6 +606,8 @@ interface DeeplyUpdateMemOp {
   kind?: DeeplyMemKind;
   importance?: number;
   sources?: DeeplyMemSource[];
+  /** v1.4：给了就替换整组附图；不给沿用旧图。 */
+  attachments?: DeeplyMemAttachment[];
 }
 
 interface DeeplyMergeMemOp {
@@ -570,9 +628,24 @@ interface DeeplyArchiveMemOp {
 interface DeeplyProfileMemOp {
   op: 'profile';
   scope: DeeplyMemScope;
-  /** 整篇新档案，不是增量。 */
+  /** 整篇新档案，不是增量。v1.4 起只改「概要」分支，其他分支保留。 */
   text: string;
   /** 必须等于请求里给过的档案版本；还没有档案为 0。 */
+  basedOnVersion: number;
+}
+
+/** 档案分支操作（v1.4）。branch 可填分支 id 或名字。 */
+interface DeeplyBranchMemOp {
+  op: 'branch';
+  scope: DeeplyMemScope;
+  action: 'add' | 'edit' | 'rename' | 'archive';
+  branch?: string | null;
+  name?: string | null;
+  summary?: string | null;
+  text?: string | null;
+  /** 只有 origin=user 的提交能改（整理器不许填）。 */
+  pinned?: boolean | null;
+  order?: number | null;
   basedOnVersion: number;
 }
 
@@ -581,7 +654,8 @@ type DeeplyMemoryOp =
   | DeeplyUpdateMemOp
   | DeeplyMergeMemOp
   | DeeplyArchiveMemOp
-  | DeeplyProfileMemOp;
+  | DeeplyProfileMemOp
+  | DeeplyBranchMemOp;
 
 interface DeeplyCommitResult {
   /** 新产生 / 被改动的记录 id。 */
@@ -696,6 +770,10 @@ interface DeeplyContextRequest {
   episodes: DeeplyEpisode[];
   hits: DeeplyMemoryHit[];
   profiles: DeeplyMemProfile[];
+  /** v1.4：用来挑分支的焦点文字（最近几条消息）。 */
+  focusText?: string;
+  /** v1.4：上一轮用 [[记忆分支:名字]] 点名的分支。 */
+  requestedBranches?: string[];
 }
 
 interface DeeplyContextPlan {
@@ -705,6 +783,8 @@ interface DeeplyContextPlan {
   hitIds: string[];
   /** 档案必带，宿主会把缺的补回来。 */
   profileScopes: DeeplyMemScope[];
+  /** v1.4：除目录和常驻外，本轮要全文注入的分支 id。 */
+  branchIds?: string[];
   notes?: string[];
 }
 
@@ -738,6 +818,10 @@ interface DeeplyMemoryStoreService {
   /** 导出整库字节；桥上的表示方式（数组 / base64）以宿主实现为准。 */
   export(): Promise<number[]>;
   restore(bytes: number[]): Promise<void>;
+  /** v1.4：存一张附图，返回附件 id。第三方存储不支持时抛错（注入仍给文字说明）。 */
+  putAttachment(bytes: number[], options: { name: string; mime: string; description?: string }): Promise<string>;
+  /** v1.4：读回附图字节；不存在返回 null。 */
+  attachmentBytes(id: string): Promise<number[] | null>;
 }
 
 /** `deeply.capabilities.provide('memory.consolidate', impl)`。 */
@@ -799,7 +883,19 @@ interface DeeplyUiDivider extends DeeplyUiBase {
 
 interface DeeplyUiText extends DeeplyUiBase {
   type: 'text';
-  props: { text: string; style?: DeeplyUiTextStyle; maxLines?: number };
+  props: {
+    text: string;
+    style?: DeeplyUiTextStyle;
+    maxLines?: number;
+    size?: number;
+    weight?: string;
+    color?: DeeplyColor;
+    align?: 'start' | 'center' | 'end' | 'right';
+    letterSpacing?: number;
+    height?: number;
+    shadow?: boolean;
+    font?: 'serif' | 'sans' | 'mono';
+  };
 }
 
 interface DeeplyUiMarkdown extends DeeplyUiBase {
@@ -819,7 +915,16 @@ interface DeeplyUiImage extends DeeplyUiBase {
 
 interface DeeplyUiButton extends DeeplyUiBase {
   type: 'button';
-  props: { label: string; kind?: 'primary' | 'secondary' | 'plain'; icon?: string; disabled?: boolean; data?: DeeplyJsonObject };
+  props: {
+    label: string;
+    kind?: 'primary' | 'secondary' | 'plain';
+    layout?: 'horizontal' | 'vertical';
+    icon?: string;
+    iconSize?: number;
+    color?: DeeplyColor;
+    disabled?: boolean;
+    data?: DeeplyJsonObject;
+  };
 }
 
 interface DeeplyUiIconButton extends DeeplyUiBase {
@@ -883,6 +988,124 @@ interface DeeplyUiWebView extends DeeplyUiBase {
   props: { page: string; height?: number; data?: DeeplyJsonObject };
 }
 
+interface DeeplyUiPage extends DeeplyUiBase {
+  type: 'page';
+  props?: {
+    safeArea?: boolean | { top?: boolean; bottom?: boolean; left?: boolean; right?: boolean };
+    scroll?: boolean;
+    bg?: DeeplyColor;
+    padding?: number | [number, number] | [number, number, number, number];
+    gap?: number;
+  };
+  children?: DeeplyUiNode[];
+}
+
+interface DeeplyUiBackground extends DeeplyUiBase {
+  type: 'background';
+  props?: {
+    source?: 'wallpaper' | 'image' | 'theme';
+    src?: string;
+    fallbackSrc?: string;
+    fit?: 'cover' | 'contain' | 'fill';
+    blur?: number;
+    dim?: number;
+    dimColor?: DeeplyColor;
+    gradient?: { colors: DeeplyColor[]; begin?: string; end?: string };
+  };
+  children?: DeeplyUiNode[];
+}
+
+interface DeeplyUiGlass extends DeeplyUiBase {
+  type: 'glass';
+  props?: {
+    shape?: 'rect' | 'circle' | 'pill';
+    control?: 'chip' | 'header' | 'composer' | 'sheet' | 'drawer';
+    finish?: 'glass' | 'acrylic' | 'plain';
+    radius?: number;
+    color?: DeeplyColor;
+    tint?: DeeplyColor;
+    border?: DeeplyColor | boolean | { width?: number; color?: DeeplyColor };
+    blur?: number;
+    padding?: number | [number, number] | [number, number, number, number];
+    width?: number;
+    height?: number;
+    top?: number;
+    bottom?: number;
+    left?: number;
+    right?: number;
+    align?: string;
+  };
+  children?: DeeplyUiNode[];
+}
+
+interface DeeplyUiClock extends DeeplyUiBase {
+  type: 'clock';
+  props?: {
+    format?: 'HH:mm' | 'HH:mm:ss' | 'date' | 'full' | string;
+    size?: number;
+    weight?: string;
+    color?: DeeplyColor;
+    align?: 'start' | 'center' | 'end';
+    letterSpacing?: number;
+    height?: number;
+    shadow?: boolean;
+    fixedTime?: string;
+  };
+}
+
+interface DeeplyUiAvatar extends DeeplyUiBase {
+  type: 'avatar';
+  props?: {
+    characterId?: string;
+    src?: string;
+    name?: string;
+    size?: number;
+    shape?: 'circle' | 'rounded';
+    radius?: number;
+    ring?: 'none' | 'glass' | 'accent' | 'border';
+    ringWidth?: number;
+    ringColor?: DeeplyColor;
+  };
+}
+
+interface DeeplyShellNavItem {
+  pageId: string;
+  label: string;
+  icon?: string;
+  action?: DeeplyShellAction | string;
+  data?: DeeplyJsonObject;
+}
+
+interface DeeplyShellNavSpec {
+  type: 'capsule' | 'drawer' | 'none';
+  showDrawerButton?: boolean;
+  drawerIcon?: string;
+  items?: DeeplyShellNavItem[];
+}
+
+type DeeplyShellAction =
+  | 'open.page'
+  | 'open.chat'
+  | 'open.memory'
+  | 'open.settings'
+  | 'open.drawer'
+  | 'chat.new'
+  | 'shell.home'
+  | 'shell.back';
+
+interface DeeplyUiNavBar extends DeeplyUiBase {
+  type: 'navBar';
+  props: {
+    variant?: 'capsule' | 'bar';
+    activeId?: string;
+    showDrawerButton?: boolean;
+    drawerIcon?: string;
+    items: DeeplyShellNavItem[];
+    data?: DeeplyJsonObject;
+  };
+  on?: DeeplyUiEvents & { select?: string; drawerTap?: string };
+}
+
 /** 界面描述。App 用原生控件画，样式自动跟主题。 */
 type DeeplyUiNode =
   | DeeplyUiColumn
@@ -906,7 +1129,13 @@ type DeeplyUiNode =
   | DeeplyUiCard
   | DeeplyUiProgress
   | DeeplyUiBadge
-  | DeeplyUiWebView;
+  | DeeplyUiWebView
+  | DeeplyUiPage
+  | DeeplyUiBackground
+  | DeeplyUiGlass
+  | DeeplyUiClock
+  | DeeplyUiAvatar
+  | DeeplyUiNavBar;
 
 // ───────────────────────── 插槽 ─────────────────────────
 
@@ -984,11 +1213,21 @@ interface DeeplyChatSummary {
   id: string;
   title: string;
   mode: DeeplyChatMode;
-  model: string;
+  model?: string;
   characterId?: string | null;
   personaId?: string | null;
   updated?: number;
   messageCount?: number;
+  firstMessageAt?: number | null;
+  daysSinceFirst?: number | null;
+}
+
+interface DeeplyChatStats {
+  chatCount: number;
+  messageCount: number;
+  firstMessageAt: number | null;
+  lastMessageAt: number | null;
+  daysTogether: number;
 }
 
 interface DeeplyChat extends DeeplyChatSummary {
@@ -1037,6 +1276,10 @@ interface DeeplyTokenColors {
   onAccent?: DeeplyColor;
   seal?: DeeplyColor;
   shadow?: DeeplyColor;
+  /** 直接压在背景面（页面 / 抽屉 / 面板底）上的字：页面标题、分组标题、首页诗句。默认同 label。 */
+  pageLabel?: DeeplyColor;
+  /** 背景面上的次要字（分组标题、诗句作者）。默认同 label2。 */
+  pageLabel2?: DeeplyColor;
 }
 
 interface DeeplyTokenPatch extends DeeplyTokenColors {
@@ -1224,6 +1467,44 @@ interface DeeplyUiApi {
   confirm(text: string): Promise<boolean>;
   /** @requires clipboard */
   copy(text: string): Promise<void>;
+  /**
+   * @requires ui；全屏放一段图片粒子动画（流星雨、弹幕、撒花……）。
+   * 同时最多 2 段，第 3 段会报错；系统「动效」关闭时不放，返回 `{played:false, reason}`。
+   */
+  effect(spec: DeeplyEffectSpec): Promise<{ played: boolean; reason?: string }>;
+}
+
+/** `deeply.ui.effect` 的参数。字段名、类型、范围都由宿主逐项校验，写错会点名报错。 */
+interface DeeplyEffectSpec {
+  /** 插件包内相对路径，png / webp / gif，必须存在。 */
+  image: string;
+  /** 图片是横排序列帧时的帧数，1–64，默认 1。 */
+  frames?: number;
+  /** 序列帧播放速度，1–30，默认 8。 */
+  fps?: number;
+  /** 像素图用 nearest，普通图用 smooth（默认）。 */
+  filter?: 'nearest' | 'smooth';
+  /** 粒子总数，1–200，默认 30。 */
+  count?: number;
+  /** 粒子宽度（逻辑像素，高按图片比例），8–400，默认 64。 */
+  size?: number;
+  /** 大小随机幅度，0–1，默认 0.3。 */
+  sizeJitter?: number;
+  /** 飞行方向：0 = 向右，90 = 向上，45 = 右上；-180–180，默认 45。 */
+  angle?: number;
+  /** 出发区域，默认 bottomLeft；point 时用 x / y。 */
+  from?: 'bottomLeft' | 'bottom' | 'left' | 'top' | 'right' | 'center' | 'point';
+  /** from 为 point 时的出发点（逻辑像素）。 */
+  x?: number;
+  y?: number;
+  /** 方向随机偏角，0–90，默认 10。 */
+  spread?: number;
+  /** 逻辑像素 / 秒，50–3000，默认 600。 */
+  speed?: number;
+  /** 总时长（毫秒），300–8000；粒子在前 60% 时间内错开发射，默认 3000。 */
+  duration?: number;
+  /** 粒子是否转向飞行方向，默认 false。 */
+  rotate?: boolean;
 }
 
 interface DeeplyAppearanceApi {
@@ -1234,6 +1515,71 @@ interface DeeplyAppearanceApi {
   setTokens(patch: DeeplyTokenPatch): Promise<void>;
   /** @requires appearance；每次传完整样式，缺字段回落 Tok，{} = 跟随主题。 */
   setComponentStyle(component: DeeplyComponent, style: DeeplyComponentStyle): Promise<void>;
+  /** @requires appearance；覆盖内置控件与 UiNode 图标，{} = 撤销本插件覆盖。 */
+  setIcons(icons: Record<string, string>): Promise<void>;
+  /** 读取当前生效的图标覆盖表。 */
+  getIcons(): Promise<Record<string, string>>;
+}
+
+interface DeeplyPageInfo {
+  id: string;
+  title: string;
+  icon?: string;
+  owner: string;
+  builtin: boolean;
+  order: number;
+}
+
+interface DeeplyPageContext {
+  pageId: string;
+  params: DeeplyJsonObject;
+}
+
+interface DeeplyPageSpec {
+  id: string;
+  title: string;
+  icon?: string;
+  order?: number;
+  node?: DeeplyUiNode | ((ctx: DeeplyPageContext) => DeeplyMaybePromise<DeeplyUiNode>);
+  render?: (ctx: DeeplyPageContext) => DeeplyMaybePromise<DeeplyUiNode>;
+}
+
+interface DeeplyPagesApi {
+  /** @requires pages 或 shell */
+  register(
+    spec: DeeplyPageSpec,
+    fn?: (ctx: DeeplyPageContext) => DeeplyMaybePromise<DeeplyUiNode>,
+  ): DeeplyDisposer;
+  /** @requires pages 或 shell；隐藏某页，插件停用自动恢复。 */
+  remove(pageId: string): DeeplyDisposer;
+  /** @requires pages */
+  refresh(pageId?: string): Promise<void>;
+  list(): Promise<DeeplyPageInfo[]>;
+}
+
+interface DeeplyShellApi {
+  /** @requires shell */
+  setHome(pageId: string, options?: { priority?: number }): Promise<void>;
+  /** @requires shell */
+  setNav(nav: DeeplyShellNavSpec): Promise<void>;
+  /** @requires shell / pages / ui 之一 */
+  openPage(pageId: string, params?: DeeplyJsonObject): Promise<void>;
+  /** @requires shell / pages / ui 之一 */
+  action(name: DeeplyShellAction, data?: DeeplyJsonObject): Promise<boolean>;
+  current(): Promise<{
+    owner: string | null;
+    homePageId: string | null;
+    activePageId: string | null;
+    nav: DeeplyShellNavSpec | null;
+    pages: DeeplyPageInfo[];
+  }>;
+}
+
+interface DeeplyPetsApi {
+  /** @requires pets；登记插件包里的宠物包目录（pack.json + 动画表，格式同宠物导入包）。返回宠物 id（`插件id.包id`）。插件停用自动撤回。 */
+  register(dir: string): Promise<string>;
+  /** @requires pets；切换当前宠物。插件停用时，若当前仍是它切的那只，自动还原用户原来的宠物。 */
+  use(id: string): Promise<void>;
 }
 
 interface DeeplyPromptApi {
@@ -1339,9 +1685,11 @@ interface DeeplyDataApi {
   };
   chats: {
     /** @requires chats.read */
-    list(options?: { limit?: number; offset?: number }): Promise<DeeplyChatSummary[]>;
+    list(options?: { characterId?: string; limit?: number; offset?: number }): Promise<DeeplyChatSummary[]>;
     /** @requires chat.read */
     get(id: string): Promise<DeeplyChat | null>;
+    /** @requires chats.read */
+    stats(options?: { characterId?: string }): Promise<DeeplyChatStats>;
   };
 }
 
@@ -1378,12 +1726,15 @@ interface Deeply {
   llm: DeeplyLlmApi;
   ui: DeeplyUiApi;
   appearance: DeeplyAppearanceApi;
+  pets: DeeplyPetsApi;
 
   // ── v2 新增 ──
   capabilities: DeeplyCapabilitiesApi;
   prompt: DeeplyPromptApi;
   render: DeeplyRenderApi;
   slots: DeeplySlotsApi;
+  pages: DeeplyPagesApi;
+  shell: DeeplyShellApi;
   data: DeeplyDataApi;
 }
 

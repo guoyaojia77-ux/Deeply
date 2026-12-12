@@ -13,12 +13,10 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import '../chat/chat_controller.dart';
 import '../chat/message_view.dart' show showMenuSheet;
 import '../core/config.dart';
-import '../core/settings.dart';
 import '../core/sheet.dart';
 import '../core/swipe_actions.dart';
 import '../core/tokens.dart';
 import '../core/widgets.dart';
-import '../ext/theme_pack.dart';
 import '../kernel/api.dart';
 import 'host.dart';
 import 'manifest.dart';
@@ -231,11 +229,6 @@ class _PluginUiBridgeState extends ConsumerState<PluginUiBridge> {
   void initState() {
     super.initState();
     final host = ref.read(pluginHostProvider.notifier);
-    host.themeSink = (zip, {required apply}) async {
-      final p = await ref.read(themeStoreProvider).importZip(zip);
-      ref.read(themesProvider.notifier).refresh();
-      if (apply) ref.read(settingsProvider.notifier).update(p.apply);
-    };
     _sub = host.uiRequests.listen(_handle);
   }
 
@@ -714,9 +707,7 @@ class _PluginDetailState extends ConsumerState<_PluginDetail> {
     final ctl = TextEditingController(text: '${_values[s.key] ?? ''}');
     final text = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: t.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.cardCorner)),
+      builder: (ctx) => AppDialog(
         title: Text(s.label, style: t.dialogTitleStyle),
         content: TextField(
           controller: ctl,

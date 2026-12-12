@@ -21,6 +21,12 @@ Set<String> requestScopes(ConsolidateRequest request, [Set<String>? allowed]) =>
       if (MemScope.kindOf(scope) == 'library' && validScope(scope)) scope,
 };
 
+/// 档案（L3）只落这三类作用域：user、当前角色、本对话召回范围内的知识库。
+bool _profileScopeAllowed(String scope, ConsolidateRequest request) =>
+    scope == MemScope.user ||
+    scope == MemScope.character(request.characterId ?? '') ||
+    MemScope.kindOf(scope) == 'library';
+
 final _sensitive = RegExp(
   r'(?<!\d)(?:1[3-9]\d{9}|\d{17}[\dXx]|\d{16,19})(?!\d)|\b(?:sk-|AIza|gh[pousr]_|xox[baprs]-)[A-Za-z0-9_-]{8,}',
 );
@@ -70,12 +76,23 @@ MemoryOp decodeOp(Json j, {String? chatId}) {
           : [if (chatId != null && j['msgs'] != null) MemSource(chatId: chatId, msgIds: strings(j['msgs']))];
   return switch (j['op']) {
     'add' => AddOp(scope: j['scope'] as String, kind: j['kind'] as String, text: j['text'] as String,
-      title: j['title'] as String?, importance: j['importance'] as int? ?? 1, sources: sources()),
+      title: j['title'] as String?, importance: j['importance'] as int? ?? 1, sources: sources(),
+      attachments: [
+        for (final raw in (j['attachments'] as List? ?? const []))
+          MemAttachment.fromJson(object(raw)),
+      ]),
     'update' => UpdateOp(target: j['target'] as String, text: j['text'] as String?, title: j['title'] as String?,
-      kind: j['kind'] as String?, importance: j['importance'] as int?, pinned: j['pinned'] as bool?, sources: sources()),
+      kind: j['kind'] as String?, importance: j['importance'] as int?, pinned: j['pinned'] as bool?, sources: sources(),
+      attachments: j['attachments'] is List
+          ? [for (final raw in j['attachments'] as List) MemAttachment.fromJson(object(raw))]
+          : null),
     'merge' => MergeOp(targets: strings(j['targets']), text: j['text'] as String, kind: j['kind'] as String, title: j['title'] as String?),
     'archive' => ArchiveOp(target: j['target'] as String, reason: j['reason'] as String? ?? ''),
     'profile' => ProfileOp(scope: j['scope'] as String, text: j['text'] as String, basedOnVersion: j['basedOnVersion'] as int),
+    'branch' => BranchOp(scope: j['scope'] as String, action: j['action'] as String,
+      branch: j['branch'] as String?, name: j['name'] as String?, summary: j['summary'] as String?,
+      text: j['text'] as String?, pinned: j['pinned'] as bool?, order: j['order'] as int?,
+      basedOnVersion: j['basedOnVersion'] as int? ?? 0),
     'episode' => EpisodeOp(chatId: j['chatId'] as String, fromMsgId: j['fromMsgId'] as String,
       toMsgId: j['toMsgId'] as String, text: j['text'] as String, model: j['model'] as String? ?? ''),
     _ => throw const FormatException('未知记忆操作'),
@@ -122,9 +139,12 @@ String? rejectionReason(MemoryOp op, ConsolidateRequest request, Set<String> sco
   switch (op) {
     case AddOp():
       if (!scopes.contains(op.scope)) return 'scope_denied';
+      // 附图只能由宿主 / 用户挂（图片本体在本地），整理器不许自己编附件 id。
+      if (op.attachments.isNotEmpty) return 'op_invalid';
       return card(op.kind, op.text, op.title, op.importance, op.sources) ?? library(op.scope, op.kind, op.title);
     case UpdateOp():
       if (op.pinned != null) return 'op_invalid';
+      if (op.attachments != null) return 'op_invalid';
       final problem = target(op.target);
       if (problem != null) return problem;
       final old = related[op.target]!;
@@ -141,14 +161,55 @@ String? rejectionReason(MemoryOp op, ConsolidateRequest request, Set<String> sco
     case ArchiveOp():
       return target(op.target);
     case ProfileOp():
-      if (!scopes.contains(op.scope) ||
-          (op.scope != MemScope.user && op.scope != MemScope.character(request.characterId ?? ''))) {
-        return 'scope_denied';
-      }
+      if (!scopes.contains(op.scope) || !_profileScopeAllowed(op.scope, request)) return 'scope_denied';
       if ((request.profiles.where((p) => p.scope == op.scope).firstOrNull?.version ?? 0) != op.basedOnVersion) {
         return 'profile_version';
       }
       return text(op.text);
+    case BranchOp():
+      if (!_profileScopeAllowed(op.scope, request) || !scopes.contains(op.scope)) return 'scope_denied';
+      if (!const {'add', 'edit', 'rename', 'archive'}.contains(op.action)) return 'op_invalid';
+      // 常驻分支由人来定，整理器只能写正文（否则每轮预算会被偷偷涨上去）。
+      if (op.pinned != null) return 'op_invalid';
+      final profile = request.profiles.where((p) => p.scope == op.scope).firstOrNull;
+      if ((profile?.version ?? 0) != op.basedOnVersion) return 'profile_version';
+      final branches = profile?.branches ?? const <MemoryBranch>[];
+      final ref = (op.branch ?? '').trim();
+      MemoryBranch? lookup() {
+        for (final branch in branches) {
+          if (!branch.archived && ref.isNotEmpty && (branch.id == ref || branch.name == ref)) return branch;
+        }
+        return null;
+      }
+      final found = lookup();
+      if (op.action == 'add') {
+        final name = (op.name ?? ref).trim();
+        if (name.isEmpty || name.runes.length > 24) return 'op_invalid';
+        if (branches.any((branch) => !branch.archived && (branch.name == name || (ref.isNotEmpty && branch.id == ref)))) {
+          return 'op_invalid';
+        }
+        final problem = text(op.text, maxLength: 4000) ?? text(op.summary, maxLength: 120);
+        if (problem != null) return problem;
+        return null;
+      }
+      if (found == null) return 'target_unknown';
+      if (op.action == 'archive') {
+        if (found.pinned || found.id == MemoryBranch.overviewId) return 'op_invalid';
+        return null;
+      }
+      if (op.action == 'rename') {
+        final name = (op.name ?? '').trim();
+        if (name.isEmpty || name.runes.length > 24) return 'op_invalid';
+        if (branches.any((branch) => branch.id != found.id && !branch.archived && branch.name == name)) return 'op_invalid';
+        return null;
+      }
+      final problem = text(op.text, maxLength: 4000) ?? text(op.summary, maxLength: 120) ?? text(op.name, maxLength: 24);
+      if (problem != null) return problem;
+      if ((op.name ?? '').trim().isNotEmpty &&
+          branches.any((branch) => branch.id != found.id && !branch.archived && branch.name == op.name!.trim())) {
+        return 'op_invalid';
+      }
+      return null;
     case EpisodeOp():
       if (request.messages.isEmpty || op.chatId != request.chatId ||
           op.fromMsgId != request.messages.first.id || op.toMsgId != request.messages.last.id) {

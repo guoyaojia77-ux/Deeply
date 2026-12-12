@@ -143,21 +143,27 @@ final activeKeyProfileProvider = Provider<KeyProfile?>((ref) {
 });
 
 class KeyProfilesNotifier extends Notifier<KeyProfiles> {
-  Future<void> _pending = Future.value();
+  Future<void>? _pending;
 
   @override
   KeyProfiles build() => ref.watch(initialKeyProfilesProvider);
 
   Future<T> change<T>(FutureOr<(KeyProfiles, T)> Function(KeyProfiles) edit) {
-    final task = _pending.then((_) async {
+    Future<T> run() async {
       final (next, result) = await edit(state);
       if (next != state) {
         await ref.read(keyProfilesWriterProvider)(next);
         if (ref.mounted) state = next;
       }
       return result;
+    }
+    final prev = _pending;
+    final task = prev == null ? run() : prev.then((_) => run());
+    late final Future<void> tail;
+    tail = task.then<void>((_) {}, onError: (Object _, StackTrace _) {}).whenComplete(() {
+      if (identical(_pending, tail)) _pending = null;
     });
-    _pending = task.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    _pending = tail;
     return task;
   }
 

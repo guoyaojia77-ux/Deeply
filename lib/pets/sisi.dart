@@ -17,6 +17,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'petting.dart';
+
 /// 思思贴着的边。null 表示自己坐着（圆团子）。
 enum SisiEdge { left, right, top, bottom }
 
@@ -422,15 +424,13 @@ class SisiSim {
 
   void rubEnd() => _rubV = null;
 
-  final List<double> _taps = [];
+  final PettingDetector _taps = PettingDetector();
 
   /// 点了她一下（画布坐标）。1.2 秒内连点 3 下就是「摸一摸」，之后每点一下都冒一串爱心。
   void tap(Offset p, double t) {
-    _taps
-      ..add(t)
-      ..removeWhere((x) => t - x > 1200);
     _rubAt = p;
-    if (_taps.length >= 3 || t < _petUntil) {
+    // 揉一揉之后紧接着的一下也算（揉的时候 _petUntil 会被 step 续上），和旧行为一致。
+    if (_taps.tap(t) >= 3 || t < _petUntil) {
       _petUntil = t + 1100;
       _nextHeart = 0;
       _burst = 3; // 这一下立刻冒 3 颗

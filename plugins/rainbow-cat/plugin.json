@@ -1,0 +1,12 @@
+{
+  "type": "plugin",
+  "api": 2,
+  "minHost": "2.3",
+  "id": "rainbow-cat",
+  "name": "彩虹猫",
+  "version": "0.1.0",
+  "author": "Deeply",
+  "description": "把整个 Deeply 换成像素彩虹猫：像素控件、像素侧边栏、像素图标、彩虹猫宠物、夜空壁纸。停用即全部还原。",
+  "main": "main.js",
+  "permissions": ["appearance", "pets", "slots", "storage", "ui"]
+}

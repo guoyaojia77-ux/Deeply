@@ -33,6 +33,7 @@ import '../update/app_update.dart';
 import '../update/update_sheet.dart';
 import 'account_sheet.dart';
 import 'appearance_studio.dart';
+import 'community_sheet.dart';
 import 'import_sheet.dart';
 import 'key_profiles_panel.dart';
 import 'model_source_sheet.dart';
@@ -464,7 +465,7 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
             showDialog<void>(
               context: context,
               useRootNavigator: true,
-              builder: (ctx) => AlertDialog(
+              builder: (ctx) => AppDialog(
                 title: const Text('没查到更新'),
                 content: SingleChildScrollView(
                   child: Text(
@@ -516,6 +517,13 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
             '支持 DeepSeek 的聊天小工具。用自己的钥匙时，对话只留在手机里，登录账户后，我们的站点只转发对话，不保存。'
             '角色和宠物形象均为原创；你导入的角色卡归原作者所有。',
             style: TextStyle(fontSize: Tok.captionSize, color: t.label2, height: 1.55),
+          ),
+          const SizedBox(height: 10),
+          SheetListRow(
+            title: '加入 Deeply 交流群',
+            icon: Icons.forum_outlined,
+            subtitle: '${communityGroupsLabel()}，用法交流、问题反馈、充值帮助',
+            onTap: () => showWechatGroupSheet(context),
           ),
           const SizedBox(height: 14),
           Text(

@@ -218,6 +218,119 @@ void main() {
     expect(pluginIconData('nonexistent-icon'), Icons.extension_outlined);
   });
 
+  testWidgets('非滚动 page 放得下保持居中/spacer/flex，矮屏或 1.3 倍字号自动可滚不溢出', (tester) async {
+    addTearDown(tester.view.reset);
+
+    // 1. 直接子项含 spacer 与 flex：高屏保弹性，矮屏/大字号自动滚动不溢出
+    final flexPage = <String, dynamic>{
+      'type': 'page',
+      'props': {'padding': 16},
+      'children': [
+        {'type': 'text', 'props': {'text': '页头标题', 'style': 'title'}},
+        {'type': 'spacer'},
+        {
+          'type': 'card',
+          'props': {'flex': 1, 'title': '弹性主体'},
+          'children': [
+            for (var i = 0; i < 6; i++)
+              {'type': 'text', 'props': {'text': '主体内容第 $i 行，用于检验矮屏与大字号下不会溢出'}},
+          ],
+        },
+        {'type': 'spacer'},
+        {'type': 'button', 'props': {'label': '底部确认', 'kind': 'primary'}, 'on': {'tap': 'ok'}},
+      ],
+    };
+
+    for (final (label, size) in [
+      ('800x600', const Size(800, 600)),
+      ('360x640', const Size(360, 640)),
+      ('390x844', const Size(390, 844)),
+    ]) {
+      for (final scale in [1.0, 1.3]) {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: buildTheme(Tok.light, 16),
+              home: MediaQuery(
+                data: MediaQueryData(size: size, textScaler: TextScaler.linear(scale)),
+                child: Scaffold(
+                  body: UiNodeView(node: flexPage, onAction: (_, _) {}),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: 'flexPage size=$label scale=$scale');
+        expect(find.text('页头标题'), findsOneWidget);
+        expect(find.text('底部确认'), findsOneWidget);
+      }
+    }
+
+    // 验证放得下时（390x844, 1.0x）spacer 把底部按钮推到底部附近、居中页保持居中
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: buildTheme(Tok.light, 16),
+          home: MediaQuery(
+            data: const MediaQueryData(size: Size(390, 844)),
+            child: Scaffold(
+              body: UiNodeView(
+                node: const {
+                  'type': 'page',
+                  'props': {'justify': 'center', 'align': 'center'},
+                  'children': [
+                    {'type': 'text', 'props': {'text': '居中文本'}},
+                    {'type': 'button', 'props': {'label': '居中按钮'}},
+                  ],
+                },
+                onAction: (_, _) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    final centerY = tester.getCenter(find.text('居中文本')).dy;
+    expect(centerY, inInclusiveRange(350, 470));
+
+    // 验证放得下时 spacer 生效：顶/底两端拉开距离
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: buildTheme(Tok.light, 16),
+          home: MediaQuery(
+            data: const MediaQueryData(size: Size(390, 844)),
+            child: Scaffold(
+              body: UiNodeView(
+                node: const {
+                  'type': 'page',
+                  'props': {'padding': 16},
+                  'children': [
+                    {'type': 'text', 'props': {'text': '顶部锚点'}},
+                    {'type': 'spacer'},
+                    {'type': 'text', 'props': {'text': '底部锚点'}},
+                  ],
+                },
+                onAction: (_, _) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(tester.getTopLeft(find.text('顶部锚点')).dy, lessThan(60));
+    expect(tester.getBottomLeft(find.text('底部锚点')).dy, greaterThan(780));
+  });
+
   testWidgets('未知 type 或空节点渲染为空且不崩溃', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
