@@ -24,6 +24,15 @@ abstract final class CapKey {
   static const tools = 'tools'; // 列表 ToolSpec
   static const appearanceTokens = 'appearance.tokens'; // 单个 Map<String, Object?>
   static const appearanceComponents = 'appearance.components'; // 单个 StyleRegistry
+  static const chatViewportFollow = 'chat.viewport.follow'; // 单个 ChatViewportFollow
+}
+
+/// 消息列表可视区的底边变了（键盘弹起 / 收起、输入框变高变矮）时，列表怎么挪。
+/// 没有提供者时列表原地不动——这时原本看得见的最后几行会被键盘和输入框挡住。
+abstract class ChatViewportFollow {
+  /// [pixels] 现在的滚动位置；[shift] 可视区底边往上挪了多少像素（收起键盘时为负）。
+  /// 返回新的滚动位置（宿主负责夹在可滚范围内），返回 null 表示不动。每帧都会调，跟着键盘动画走。
+  double? follow({required double pixels, required double shift});
 }
 
 abstract class Capabilities {

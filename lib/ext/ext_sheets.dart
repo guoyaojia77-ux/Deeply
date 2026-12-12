@@ -417,13 +417,13 @@ class _SkillSheetState extends ConsumerState<_SkillSheet> {
           ]),
           _foot(context, '点一个技能，就用它开一段新对话。往左或往右滑，可以把它设为「全局」——所有对话都会自动带上它。'),
         ],
-        section('plugins', '插件', plugins.length),
-        if (open('plugins', plugins.length))
-          _group(context, [
-            if (plugins.isEmpty) _Row(lead: lead(Icons.bolt_outlined), title: '还没有', sub: '插件是一组快捷指令，比如润色、翻译、总结上一条'),
-            for (final p in plugins) item(p),
-          ]),
-        const PluginListSection(),
+        // 快捷指令插件、内置功能、扩展插件合成一组「插件」（以前「扩展插件」单列一组，看着像重复）
+        PluginListSection(
+          header: section('plugins', '插件', plugins.length),
+          leading: [if (open('plugins', plugins.length)) for (final p in plugins) item(p)],
+          footer: '快捷指令插件在输入框的 ＋ 里，任何对话都能一键用，比如润色、翻译、总结上一条；内置功能可随时开关；'
+              '扩展插件点开能看设置和权限。往左或往右滑一下，可以开启、关闭或删除，删完能撤销。',
+        ),
         if (_unreadable(ref) case final broken when broken.isNotEmpty) ...[
           section('unreadable', '读不了的', broken.length),
           _group(context, [
@@ -434,7 +434,7 @@ class _SkillSheetState extends ConsumerState<_SkillSheet> {
         ],
         _foot(
           context,
-          '插件在输入框的 ＋ 里，任何对话都能一键用。可以导入 zip、JSON 或 SKILL.md，zip 里有几个 JSON 就导入几个，也可以在微信里点文件，选「用其他应用打开」再选 Deeply（分身微信里的文件读不到时，可以复制技能文字，点「导入 › 粘贴文字」）。往左或往右滑一下，可以开启、关闭或删除，删完能撤销。',
+          '可以导入 zip、JSON 或 SKILL.md，zip 里有几个 JSON 就导入几个，也可以在微信里点文件，选「用其他应用打开」再选 Deeply（分身微信里的文件读不到时，可以复制技能文字，点「导入 › 粘贴文字」）。往左或往右滑一下，可以开启、关闭或删除，删完能撤销。',
         ),
         const CustomHint(what: '技能、插件或角色设定'),
       ],

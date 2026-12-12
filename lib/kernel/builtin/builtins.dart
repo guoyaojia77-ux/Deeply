@@ -39,6 +39,7 @@ void registerBuiltins(KernelImpl kernel, Ref ref) {
     _todayPlugin(ref),
     builtinPagesPlugin(ref),
     builtinShellPlugin(ref),
+    const KeyboardFollowPlugin(),
     BuiltinPlugin('builtin.markdown', 'Markdown 排版', (k) {
       k.caps.contribute(
         CapKey.renderMessage,
@@ -54,6 +55,28 @@ void registerBuiltins(KernelImpl kernel, Ref ref) {
   ]) {
     kernel.register(plugin);
   }
+}
+
+/// 打字时对话跟着上移：点输入框弹出键盘时，把正在看的内容和键盘一起平滑顶上去，收起键盘再落回来。
+/// 关掉这个插件，列表就原地不动。
+class KeyboardFollowPlugin implements KernelPlugin {
+  const KeyboardFollowPlugin();
+  @override
+  String get id => 'builtin.keyboard.follow';
+  @override
+  String get name => '打字时对话跟着上移';
+  @override
+  String get description => '点输入框弹出键盘时，正在看的内容跟着一起往上挪，不被键盘挡住';
+  @override
+  void apply(Kernel k) => k.caps.provide<ChatViewportFollow>(CapKey.chatViewportFollow, const _KeepBottomInView(), owner: k.owner);
+}
+
+/// 让可视区底边对着的那一行留在原处：底边往上挪多少，列表就往上滚多少。
+/// 键盘动画每帧报一次位移，逐帧跟随，所以和宠物一样是平滑的。
+class _KeepBottomInView implements ChatViewportFollow {
+  const _KeepBottomInView();
+  @override
+  double? follow({required double pixels, required double shift}) => shift.abs() < .5 ? null : pixels + shift;
 }
 
 bool nativeWebAvailable(Kernel k, Ref ref, String provider) =>

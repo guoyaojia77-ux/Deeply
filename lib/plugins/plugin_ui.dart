@@ -418,7 +418,19 @@ class PluginListSection extends ConsumerWidget {
     this.plugins,
     this.pluginsChanged,
     this.onToggleEnabled,
+    this.header,
+    this.leading = const [],
+    this.footer,
   });
+
+  /// 板块标题；不传就是「插件」。
+  final Widget? header;
+
+  /// 排在同一张卡片最前面的行（「技能与插件」把快捷指令插件放这里，和内置、扩展插件合成一组）。
+  final List<Widget> leading;
+
+  /// 卡片下面的说明；不传用默认说明。
+  final String? footer;
 
   /// 可选：直接传入插件列表（内置在前 + JS 插件）；不传时优先从 [kernelPluginsProvider] 取。
   final List<PluginInfo>? plugins;
@@ -475,7 +487,7 @@ class PluginListSection extends ConsumerWidget {
       ));
     }
 
-    if (entries.isEmpty) return const SizedBox.shrink();
+    if (entries.isEmpty && leading.isEmpty) return const SizedBox.shrink();
 
     Future<void> toggle(String id, bool enabled) async {
       if (onToggleEnabled != null) {
@@ -487,26 +499,32 @@ class PluginListSection extends ConsumerWidget {
       }
     }
 
+    final rows = [
+      ...leading,
+      for (final e in entries) _entryRow(context, host, e.info, e.installed, toggle),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
-          child: Text('扩展插件', style: TextStyle(fontSize: Tok.captionSize, color: t.label2)),
-        ),
+        header ??
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
+              child: Text('插件', style: TextStyle(fontSize: Tok.captionSize, color: t.label2)),
+            ),
         ClipRRect(
           borderRadius: BorderRadius.circular(t.cardCorner),
           child: ColoredBox(
             color: t.card,
             child: Column(
               children: [
-                for (var i = 0; i < entries.length; i++) ...[
+                for (var i = 0; i < rows.length; i++) ...[
                   if (i > 0)
                     Padding(
                       padding: const EdgeInsets.only(left: Tok.rowInset + 36 + Tok.rowIconGap),
                       child: Container(height: .5, color: t.sep),
                     ),
-                  _entryRow(context, host, entries[i].info, entries[i].installed, toggle),
+                  rows[i],
                 ],
               ],
             ),
@@ -515,7 +533,7 @@ class PluginListSection extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
           child: Text(
-            '内置功能和扩展插件都在这里管理，可随时开关；扩展插件点开可看设置和权限，滑一下可删除。',
+            footer ?? '内置功能和扩展插件都在这里管理，可随时开关；扩展插件点开可看设置和权限，滑一下可删除。',
             style: TextStyle(fontSize: Tok.captionSize, color: t.label3, height: 1.5),
           ),
         ),

@@ -227,6 +227,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 builder: (context, bannerH, _) => _MessageList(
                                   chat: chat,
                                   extraTopPad: bannerH,
+                                  viewportHeight: c.maxHeight,
                                   bottomPad: max(120 + safeBottom, c.maxHeight - (edge ?? c.maxHeight) + petOverlap + 8),
                                   onWithdraw: (message) => _withdraw(chat, message),
                                 ),
@@ -679,9 +680,18 @@ class _ModeChips extends ConsumerWidget {
 
 /// 消息列表：顶部渐隐羽化进顶栏，底部被输入框覆盖。
 class _MessageList extends ConsumerStatefulWidget {
-  const _MessageList({required this.chat, required this.bottomPad, required this.onWithdraw, this.extraTopPad = 0});
+  const _MessageList({
+    required this.chat,
+    required this.bottomPad,
+    required this.onWithdraw,
+    this.extraTopPad = 0,
+    this.viewportHeight,
+  });
   final Chat chat;
   final double bottomPad;
+
+  /// 列表所在区域的高度。键盘弹起时 Scaffold 把它变矮，用来算可视区底边挪了多少。
+  final double? viewportHeight;
   final double extraTopPad;
   final ValueChanged<Msg> onWithdraw;
 
@@ -744,7 +754,21 @@ class _MessageListState extends ConsumerState<_MessageList> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_stick) _toBottom(jump: true);
       });
+      return;
     }
+    // 不在底部（比如正在从头读一条长回复）：可视区底边挪了多少，交给「跟着上移」插件决定列表怎么挪
+    final oldH = oldWidget.viewportHeight, newH = widget.viewportHeight;
+    if (oldH == null || newH == null) return;
+    final shift = (oldH - oldWidget.bottomPad) - (newH - widget.bottomPad);
+    if (shift == 0 || _railTarget != null || _searchTarget != null || _revealing) return;
+    final follower = ref.read(kernelProvider).caps.get<ChatViewportFollow>(CapKey.chatViewportFollow);
+    if (follower == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final p = _scroll.position;
+      final next = follower.follow(pixels: p.pixels, shift: shift);
+      if (next != null) _scroll.jumpTo(next.clamp(p.minScrollExtent, p.maxScrollExtent));
+    });
   }
 
   void _delete(Msg m) {
