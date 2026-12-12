@@ -188,6 +188,38 @@ void main() {
     expect(BackgroundDownload.fromMap({'state': 'running', 'downloaded': 1, 'total': 0}).progress, isNull);
   });
 
+  testWidgets('更新内容长时，内容区一直延伸到按钮上方，中间不留空白', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final notes = [
+      for (var i = 1; i <= 12; i++) '· 第$i条：更新改成后台下载，切到别的应用、收起弹窗都照常下，通知栏能看进度',
+    ].join('\n');
+    final update = parseUpdate({..._manifest(), 'notes': notes}, _manifestUrl, 34)!;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [prefsProvider.overrideWithValue(prefs)],
+        child: MaterialApp(
+          theme: buildTheme(Tok.light, 16),
+          home: Builder(
+            builder: (context) => TextButton(onPressed: () => showUpdateSheet(context, update), child: const Text('打开')),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    final notesRect = tester.getRect(find.text(notes));
+    final viewport = tester.getRect(find.ancestor(of: find.text(notes), matching: find.byType(Scrollable)).first);
+    final checkTop = tester.getRect(find.text('本版本不再提示')).top;
+    expect(notesRect.bottom, greaterThan(viewport.bottom)); // 确实长到要滚
+    expect(checkTop - viewport.bottom, lessThan(24)); // 可视区一直到按钮上方，没有空一大片
+    await tester.tap(find.text('以后再说'));
+    await tester.pumpAndSettle();
+  });
+
   group('checkUpdate', () {
     setUp(() {
       messenger.setMockMethodCallHandler(_platform, (call) async {

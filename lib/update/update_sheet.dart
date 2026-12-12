@@ -300,12 +300,9 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> with WidgetsBindingO
     final error = _error;
     return Column(
       children: [
+        // 内容区占满按钮以上的全部空间，长了才滚（以前单独限高半屏，更新内容被截断、下面空一大片）
         Expanded(
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height / 2),
-              child: ListView(
+          child: ListView(
                 controller: widget.scroll,
                 padding: const EdgeInsets.symmetric(horizontal: Tok.pageInset),
                 children: [
@@ -327,8 +324,6 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> with WidgetsBindingO
                   ],
                 ],
               ),
-            ),
-          ),
         ),
         SafeArea(
           top: false,
