@@ -17,7 +17,7 @@ const kUpdateManifestUrls = <String>[
 const kShopUrl = 'https://catfk.com/shop/G7YMYGWZ';
 
 /// 报错检测报告的收件邮箱。空 = 发送时不预填收件人，用户自己在分享里选邮箱 / QQ / 微信。
-const kFeedbackEmail = '';
+const kFeedbackEmail = '2658044968@qq.com';
 
 /// 当前版本号：和 pubspec.yaml 的 version 保持一致。
 ///
