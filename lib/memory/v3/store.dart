@@ -14,7 +14,7 @@ typedef _Edit = ({String table, String id, Json? before, Json? after, int group}
 const _tables = ['records', 'episodes', 'profiles', 'libraries', 'cursors', 'commits', 'quarantine', 'chat_scopes', 'metadata', 'action_receipts', 'episode_sources', 'attachments'];
 const _fts = {'records': 'fts_records', 'episodes': 'fts_episodes', 'messages': 'fts_messages'};
 
-class SqliteMemoryStore extends MemoryStore implements MemoryActionJournal {
+class SqliteMemoryStore extends MemoryStore implements MemoryActionJournal, LegacyMemoryImport {
   SqliteMemoryStore(this._db) {
     _db.execute('PRAGMA journal_mode=WAL');
     _db.execute('PRAGMA synchronous=FULL');
@@ -29,6 +29,7 @@ class SqliteMemoryStore extends MemoryStore implements MemoryActionJournal {
 
   final Database _db;
   final _changes = StreamController<MemoryChange>.broadcast();
+  @override
   bool legacyImported = false;
   static final _random = Random.secure();
   static String newId() => base64Url.encode(List.generate(18, (_) => _random.nextInt(256)));
@@ -595,15 +596,21 @@ class SqliteMemoryStore extends MemoryStore implements MemoryActionJournal {
     final scope = MemScope.chat(chatId);
     _transaction(() {
       final indexed = _chatMessages(chatId);
-      final same = indexed.length == messages.length && messages.indexed.every((entry) {
-        final (index, message) = entry;
-        final old = indexed[index];
-        return old['id'] == message.id && old['role'] == message.role && old['text'] == message.text &&
-            old['at'] == message.at.millisecondsSinceEpoch;
-      });
-      if (same) return;
-      _unindex(chatId);
-      for (final message in messages) {
+      bool same(Json old, ({String id, String role, String text, DateTime at}) message) =>
+          old['id'] == message.id && old['role'] == message.role && old['text'] == message.text &&
+          old['at'] == message.at.millisecondsSinceEpoch;
+      // 只重写「从第一处不同开始」的尾巴：新加一条 = 插 1 行，删/改最后一条 = 动 1～2 行。
+      // 以前任何变化都整段删光重插（2944 条的对话每来一条消息就重写近六千行 + 全文索引），
+      // 又跑在界面线程上，点一下就卡死被系统判 ANR。顺序靠 rowid，尾巴整段按新顺序重插，顺序仍然对。
+      var keep = 0;
+      while (keep < indexed.length && keep < messages.length && same(indexed[keep], messages[keep])) {
+        keep++;
+      }
+      if (keep == indexed.length && keep == messages.length) return;
+      for (final old in indexed.skip(keep)) {
+        _put('messages', jsonEncode([chatId, old['id']]), null);
+      }
+      for (final message in messages.skip(keep)) {
         _put('messages', jsonEncode([chatId, message.id]), {
           'scope': scope, 'chatId': chatId, 'id': message.id, 'role': message.role, 'text': message.text,
           'at': message.at.millisecondsSinceEpoch,
@@ -691,6 +698,7 @@ class SqliteMemoryStore extends MemoryStore implements MemoryActionJournal {
     ];
   }
 
+  @override
   Json? metadata(String id) => _get('metadata', id, (j) => j);
   @override
   Future<Set<String>> chatScopes(String id) async =>
@@ -752,6 +760,7 @@ class SqliteMemoryStore extends MemoryStore implements MemoryActionJournal {
     _changes.add(const MemoryChange(scopes: {}, origin: 'restore'));
   }
 
+  @override
   void importLegacy(Map<String, Map<String, Json>> tables, {required bool firstRun}) {
     _transaction(() {
       for (final entry in tables.entries) {

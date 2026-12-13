@@ -123,6 +123,17 @@ Future<String> buildDiagReport(WidgetRef ref) async {
   } catch (e) {
     b.writeln('数据文件读不到：${e.runtimeType}');
   }
+  try {
+    // 记忆库在文档目录（不在上面的支持目录里）：长对话的检索索引都在这
+    final memory = Directory('${(await getApplicationDocumentsDirectory()).path}/memory');
+    if (memory.existsSync()) {
+      for (final f in memory.listSync().whereType<File>()) {
+        b.writeln('  memory/${f.path.split(Platform.pathSeparator).last}  ${_size(f.lengthSync())}');
+      }
+    }
+  } catch (e) {
+    b.writeln('记忆库文件读不到：${e.runtimeType}');
+  }
 
   // ── 连通性（只看能不能连、多快，不带任何身份）
   h('网络连通（现在测一次）');

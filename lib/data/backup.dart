@@ -18,7 +18,7 @@ import '../kernel/memory_api.dart';
 import '../kernel/builtin/memory_store.dart';
 import '../memory/v3/legacy.dart';
 import '../memory/v3/messages.dart';
-import '../memory/v3/store.dart';
+import '../memory/v3/codec.dart' show LegacyMemoryImport;
 import 'characters.dart';
 import 'chat_store.dart';
 import 'models.dart';
@@ -232,8 +232,8 @@ class Backup {
       if (store == null) throw const FormatException('记忆存储暂不可用');
       await store.restore(memoryFile.content as List<int>);
     } else if (legacyTables != null && legacyTables.values.any((table) => table.isNotEmpty)) {
-      if (store is! SqliteMemoryStore) throw const FormatException('当前记忆插件无法导入旧备份');
-      store.importLegacy(legacyTables, firstRun: false);
+      if (store is! LegacyMemoryImport) throw const FormatException('当前记忆插件无法导入旧备份');
+      await (store as LegacyMemoryImport).importLegacy(legacyTables, firstRun: false);
     }
 
     final cfile = ref.read(characterFileProvider);

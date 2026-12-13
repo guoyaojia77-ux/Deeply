@@ -19,11 +19,13 @@ const kShopUrl = 'https://catfk.com/shop/G7YMYGWZ';
 /// 报错检测报告的收件邮箱。空 = 发送时不预填收件人，用户自己在分享里选邮箱 / QQ / 微信。
 const kFeedbackEmail = '2658044968@qq.com';
 
-/// 当前版本号：和 pubspec.yaml 的 version 保持一致。
+/// 当前版本号。修报错的小更新按 0.0.0.1 往上加（作者 12-13 定，如 2.3.3 → 2.3.3.1）。
+/// pubspec 只认三段，所以 pubspec 写前三段 + versionCode，安装包里显示的版本名由
+/// tools/build_release.ps1 从这里读出来传 --build-name，这里是唯一来源。
 ///
 /// 界面要显示「我是哪一版」时不引 package_info，少一个插件少一次构建风险；
 /// 发版时改这里和 pubspec 两处，settings 的「关于」会跟着变。
-const kAppVersion = '2.3.3';
+const kAppVersion = '2.3.3.1';
 
 /// 版本下载页：用户换手机 / 重装时来这里拿最新包，数据靠备份包搬。
 const kReleaseUrl = 'https://github.com/guoyaojia77-ux/Deeply/releases';

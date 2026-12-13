@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../../kernel/memory_api.dart';
 
 typedef Json = Map<String, Object?>;
@@ -73,6 +74,13 @@ bool validScope(String scope) =>
 
 
 /// 操作卡回执与记忆修改同时持久化。
+/// 旧数据迁移 / 旧备份导入要用的口子：内置 sqlite 存储（直接用或住在后台 isolate 里）都实现它。
+abstract interface class LegacyMemoryImport {
+  bool get legacyImported;
+  FutureOr<Json?> metadata(String id);
+  FutureOr<void> importLegacy(Map<String, Map<String, Json>> tables, {required bool firstRun});
+}
+
 abstract interface class MemoryActionJournal {
   Future<CommitResult> commitAction(String id, List<MemoryOp> ops, {Library? library,
     String? archiveLibraryId, String? chatId, List<String>? libraryIds});

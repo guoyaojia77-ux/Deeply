@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/models.dart';
 import '../../kernel/memory_api.dart';
 import 'codec.dart';
-import 'store.dart';
 
 const legacyPrefs = <String, String>{
   'globalMemoryEntries': 'memory.json',
@@ -118,8 +117,8 @@ Map<String, Map<String, Json>> mapLegacy(List<Chat>? chats, Map<String, String> 
     'chat_scopes': scopes, 'profiles': profiles, 'libraries': libraries, 'quarantine': quarantine};
 }
 
-Future<void> migrateLegacy(SqliteMemoryStore store, Directory directory, SharedPreferences prefs, List<Chat> chats) async {
-  if (store.metadata('legacy')?['done'] == true) return;
+Future<void> migrateLegacy(LegacyMemoryImport store, Directory directory, SharedPreferences prefs, List<Chat> chats) async {
+  if ((await store.metadata('legacy'))?['done'] == true) return;
   final files = <String, String>{
     for (final entry in legacyPrefs.entries)
       if (prefs.getString(entry.key) case final String value) entry.value: value,
@@ -135,7 +134,7 @@ Future<void> migrateLegacy(SqliteMemoryStore store, Directory directory, SharedP
   final temporary = File('${backup.path}.tmp');
   await temporary.writeAsBytes(ZipEncoder().encode(archive), flush: true);
   await temporary.rename(backup.path);
-  store.importLegacy(mapLegacy(chats, files), firstRun: true);
+  await store.importLegacy(mapLegacy(chats, files), firstRun: true);
 }
 
 

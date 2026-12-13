@@ -39,6 +39,9 @@ class DiagLog {
   static String? installError;
 
   static Future<void> install() async {
+    // Dart 的静态 final 是第一次读才初始化：这里先读一次，把「启动时刻」钉在 main() 开头，
+    // 否则要等首帧回调才初始化，冷启动耗时永远显示 0 ms（第一份用户报告里就是这样）。
+    _startedAt;
     try {
       final support = await getApplicationSupportDirectory();
       final dir = Directory('${support.path}/diag');

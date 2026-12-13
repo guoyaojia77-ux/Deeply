@@ -4,18 +4,20 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:sqlite3/sqlite3.dart';
 
 import '../../core/settings.dart';
 import '../../data/chat_store.dart';
 import '../../memory/v3/legacy.dart';
 import '../../memory/v3/messages.dart';
-import '../../memory/v3/store.dart';
+import '../../memory/v3/codec.dart';
+import '../../memory/v3/store_isolate.dart';
 import '../api.dart';
 
 final memoryMigrationFailedProvider = Provider<bool>((ref) => ref.watch(nativeMemoryStoreProvider).hasError);
-final nativeMemoryStoreProvider = FutureProvider<SqliteMemoryStore?>((ref) async {
-  SqliteMemoryStore? store;
+/// 内置记忆库。正式运行时是住在后台 isolate 里的 [IsolateMemoryStore]（不占界面线程）；
+/// 测试可以直接塞一个同步的 SqliteMemoryStore 进来。
+final nativeMemoryStoreProvider = FutureProvider<MemoryStore?>((ref) async {
+  IsolateMemoryStore? store;
   File? file;
   var created = false;
   try {
@@ -26,7 +28,7 @@ final nativeMemoryStoreProvider = FutureProvider<SqliteMemoryStore?>((ref) async
     final directory = await Directory('${documents.path}/memory').create(recursive: true);
     file = File('${directory.path}/memory.db');
     created = !await file.exists();
-    store = SqliteMemoryStore(sqlite3.open(file.path));
+    store = await IsolateMemoryStore.open(file.path);
     await migrateLegacy(store, directory, prefs, chats);
     for (final chat in chats) {
       await store.indexMessages(chat.id, memoryIndex(chat));
@@ -75,7 +77,7 @@ class MemoryStorePlugin implements KernelPlugin {
       _subscription = store.changes.listen((change) {
         if (identical(k.caps.get<MemoryStore>(MemCap.store), store)) k.events.emit(MemEv.changed, change.toJson());
       });
-      if (store.legacyImported && !_reportedMigration) {
+      if (store is LegacyMemoryImport && (store as LegacyMemoryImport).legacyImported && !_reportedMigration) {
         _reportedMigration = true;
         k.events.emit(MemEv.changed, const MemoryChange(scopes: {}, origin: 'migrate').toJson());
       }

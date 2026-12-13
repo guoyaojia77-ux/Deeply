@@ -21,7 +21,11 @@ if (Test-Path "android\gradlew.bat") {
     & .\gradlew.bat --stop | Out-Null
     Pop-Location
 }
-flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info
+# versionName comes from kAppVersion in lib/core/config.dart (may be 4 parts, e.g. 2.3.3.1); pubspec only allows 3
+$appVersion = (Select-String -Path "lib\core\config.dart" -Pattern "const kAppVersion = '([0-9.]+)'").Matches[0].Groups[1].Value
+if (-not $appVersion) { Write-Error "kAppVersion not found in lib/core/config.dart"; exit 1 }
+Write-Host "versionName = $appVersion"
+flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info --build-name=$appVersion
 $buildExit = $LASTEXITCODE
 
 Write-Host "[4/4] Stopping Gradle daemon..."
