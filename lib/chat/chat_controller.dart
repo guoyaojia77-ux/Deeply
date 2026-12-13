@@ -10,6 +10,7 @@ import '../core/settings.dart';
 import '../data/characters.dart';
 import '../data/chat_store.dart';
 import '../data/models.dart';
+import '../diag/diag_log.dart';
 import '../ext/skill_pack.dart';
 import '../kernel/api.dart';
 import '../kernel/builtin/actions.dart';
@@ -133,6 +134,7 @@ class GenNotifier extends Notifier<GenState> {
   bool _submitting = false;
   CancelToken? _cancel;
   Msg? _activeReply;
+  DiagTurn? _diagTurn; // 报错检测：这一轮的计时与看门狗
   String? _activeCharacterId;
   @override
   GenState build() {
@@ -527,6 +529,7 @@ class GenNotifier extends Notifier<GenState> {
     state = GenState(chatId: chat.id, phase: GenPhase.waiting);
     _chats.touch(chat, save: false);
     final rp = chat.mode == 'rp';
+    final diag = _diagTurn = DiagLog.instance?.turn(chat.mode);
     try {
       if (plugins.pendingStartup case final ready?) await ready;
       if (!ref.mounted || _cancel != cancel || cancel.cancelled) return;
@@ -540,6 +543,7 @@ class GenNotifier extends Notifier<GenState> {
       final previousModel = chat.model;
       var model = provider is BuiltinLlmProvider ? resolveModel(previousModel, available) :
           available != null && available.isNotEmpty && !available.contains(previousModel) ? available.first : previousModel;
+      diag?.model = model;
       if (provider is BuiltinLlmProvider && model != previousModel) {
         chat.model = model;
         ref.read(settingsProvider.notifier).update((s) => s.model == previousModel ? s.copyWith(model: model) : s);
@@ -620,9 +624,12 @@ class GenNotifier extends Notifier<GenState> {
       reply.error = e.message;
       reply.errorHint = e.fixHint;
       reply.canRecharge = e.canRecharge;
-    } catch (_) {
-      if (_cancel == cancel) reply.error = '刚才没连上，再试一次';
+    } catch (e, st) {
+      // 不是模型层认得的错误（多半是 App 自己的毛病）：记进报错检测，界面上如实说是什么类型
+      DiagLog.instance?.error('对话发送', e, st);
+      if (_cancel == cancel) reply.error = '出了意外（${e.runtimeType}），再试一次；反复出现请到「设置 → 关于 → 报错检测」生成报告发给我们';
     } finally {
+      diag?.end(_cancel != cancel ? 'replaced' : cancel.cancelled ? 'cancel' : reply.error ?? 'ok');
       if (ref.mounted && _cancel == cancel) _finishRun(chat, reply, cancel, rp: rp, raw: reply.content);
     }
   }
@@ -679,6 +686,7 @@ class GenNotifier extends Notifier<GenState> {
           );
           await for (final c in interceptChunks(events, chat.id, tracked, messageId: reply.id, nextSequence: () => sequence++)) {
             if (_cancel != cancel) return;
+            _diagTurn?.chunk();
             if (c.webToolEvent case final event?) {
               (reply.v.webSearchProgress ??= WebSearchProgress()).apply(event);
             }
@@ -803,8 +811,10 @@ class GenNotifier extends Notifier<GenState> {
       reply.error = e.message;
       reply.errorHint = e.fixHint;
       reply.canRecharge = e.canRecharge;
-    } catch (_) {
-      if (_cancel == cancel) reply.error = '刚才没连上，再试一次';
+    } catch (e, st) {
+      // 不是模型层认得的错误（多半是 App 自己的毛病）：记进报错检测，界面上如实说是什么类型
+      DiagLog.instance?.error('对话发送', e, st);
+      if (_cancel == cancel) reply.error = '出了意外（${e.runtimeType}），再试一次；反复出现请到「设置 → 关于 → 报错检测」生成报告发给我们';
     } finally {
 
       if (ref.mounted && _cancel == cancel) {

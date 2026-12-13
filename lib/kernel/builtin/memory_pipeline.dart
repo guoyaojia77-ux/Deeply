@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 
+import '../../diag/diag_log.dart';
 import '../../chat/context_budget.dart';
 import '../../core/settings.dart';
 import '../../core/shield_vault.dart';
@@ -627,6 +628,8 @@ class MemoryPipeline implements ChatMemoryPipeline {
       );
       debugPrint('记忆整理失败：$detail');
       final count = (_attempts[chat.id] ?? 0) + 1;
+      // 发布版看不到 debugPrint：记进报错检测（只有原因，不含对话）
+      DiagLog.instance?.event('memory', '记忆整理失败（$reason，第 $count 次）：${DiagLog.scrub(detail, max: 160)}');
       _attempts[chat.id] = count;
       _failures[chat.id] = detail;
       if (count == 3 && reason != 'overflow') {
@@ -731,6 +734,7 @@ class MemoryPipeline implements ChatMemoryPipeline {
       if (mandatory + uncoveredCost() > total) {
         _routes[chat.id] = (provider: draft.provider, model: draft.model);
         _failures.remove(chat.id);
+        final overflowAt = DateTime.now();
         final organized = await _enqueue(
           chat,
           'overflow',
@@ -738,6 +742,11 @@ class MemoryPipeline implements ChatMemoryPipeline {
           provider: draft.provider,
           model: draft.model,
         );
+        // 这次整理是同步的：用户在等回复。超过 5 秒记一条，排查「发出去一直转圈」用
+        final waited = DateTime.now().difference(overflowAt).inMilliseconds;
+        if (waited > 5000) {
+          DiagLog.instance?.event('memory', '发送前先整理前文（上下文放不下），让回复多等了 ${(waited / 1000).toStringAsFixed(1)} s，${organized ? '整理成功' : '整理失败'}');
+        }
         episodes = await store.episodes(chat.id);
         covered = coveredThrough(costs.map((m) => m.id).toList(), episodes);
         if (!organized && mandatory + uncoveredCost() > total) {

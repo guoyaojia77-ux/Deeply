@@ -14,6 +14,7 @@ import 'core/tokens.dart';
 import 'core/wallpaper_color.dart';
 import 'data/characters.dart';
 import 'data/chat_store.dart';
+import 'diag/diag_log.dart';
 import 'ext/incoming.dart';
 import 'ext/skill_pack.dart';
 import 'ext/theme_pack.dart';
@@ -31,6 +32,8 @@ import 'plugins/store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 报错检测的记录本最先装：后面启动过程里出的异常也要记得到
+  await DiagLog.install();
   final pluginsFuture = PluginStore.openDefault();
   final (prefs, file, key, cfile, pets, themes, skills, _, session) = await (
     SharedPreferences.getInstance(),

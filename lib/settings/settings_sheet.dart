@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../agent/action_view.dart';
 import '../auth/auth_store.dart';
 import '../auth/login_screen.dart';
+import '../diag/diag_sheet.dart';
 import '../core/config.dart';
 import '../core/seg.dart';
 import '../core/settings.dart';
@@ -564,6 +565,12 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
             style: TextStyle(fontSize: Tok.captionSize, color: t.label2, height: 1.55),
           ),
           const SizedBox(height: 10),
+          SheetListRow(
+            title: '报错检测（帮助我们优化）',
+            icon: Icons.monitor_heart_outlined,
+            subtitle: '闪退、卡住时生成报告发给我们；不看聊天记录和钥匙',
+            onTap: () => showDiagSheet(context),
+          ),
           SheetListRow(
             title: '加入 Deeply 交流群',
             icon: Icons.forum_outlined,

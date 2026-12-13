@@ -16,11 +16,14 @@ const kUpdateManifestUrls = <String>[
 
 const kShopUrl = 'https://catfk.com/shop/G7YMYGWZ';
 
+/// 报错检测报告的收件邮箱。空 = 发送时不预填收件人，用户自己在分享里选邮箱 / QQ / 微信。
+const kFeedbackEmail = '';
+
 /// 当前版本号：和 pubspec.yaml 的 version 保持一致。
 ///
 /// 界面要显示「我是哪一版」时不引 package_info，少一个插件少一次构建风险；
 /// 发版时改这里和 pubspec 两处，settings 的「关于」会跟着变。
-const kAppVersion = '2.3.2';
+const kAppVersion = '2.3.3';
 
 /// 版本下载页：用户换手机 / 重装时来这里拿最新包，数据靠备份包搬。
 const kReleaseUrl = 'https://github.com/guoyaojia77-ux/Deeply/releases';

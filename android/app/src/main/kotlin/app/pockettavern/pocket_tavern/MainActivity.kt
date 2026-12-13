@@ -28,9 +28,11 @@ class MainActivity : FlutterActivity() {
     private var dartReady = false
     private var lightChannel: EventChannel? = null
     private var lightMotion: LightMotion? = null
+    private var diagnostics: Diagnostics? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        diagnostics = Diagnostics(this, flutterEngine.dartExecutor.binaryMessenger)
         lightMotion = LightMotion(this)
         lightChannel = EventChannel(flutterEngine.dartExecutor.binaryMessenger, "deeply/light_motion").apply {
             setStreamHandler(lightMotion)

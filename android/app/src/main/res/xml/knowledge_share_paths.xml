@@ -2,5 +2,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="knowledge" path="knowledge-share/" />
     <cache-path name="update" path="update/" />
+    <cache-path name="diag" path="diag-share/" />
     <external-files-path name="update_bg" path="update/" />
 </paths>

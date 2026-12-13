@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../diag/diag_log.dart';
 import '../core/config.dart';
 import '../core/shield_vault.dart';
 import 'key_detect.dart';
@@ -188,6 +189,8 @@ class DeepSeekSource implements ModelSource {
     } catch (e, stack) {
       if (cancel.cancelled) return;
       final network = e is SocketException || e is http.ClientException || e is HandshakeException;
+      // 发布版里 debugCause 是空的，真正的原因只有这里留得住：记进报错检测
+      DiagLog.instance?.error(network ? '模型请求·网络' : '模型请求', e, stack);
       final error = network
           ? LlmError('连不上 DeepSeek', fixHint: '看看手机有没有网，或者换个网络', debugCause: kDebugMode ? e : null)
           : LlmError('连接异常', fixHint: '点重试再来一次', debugCause: kDebugMode ? e : null);
