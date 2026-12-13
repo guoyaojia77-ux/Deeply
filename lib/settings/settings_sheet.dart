@@ -8,6 +8,8 @@ import '../agent/action_view.dart';
 import '../auth/auth_store.dart';
 import '../auth/login_screen.dart';
 import '../diag/diag_sheet.dart';
+import '../chat/chat_controller.dart';
+import '../ext/self_dev_skill.dart';
 import '../core/config.dart';
 import '../core/seg.dart';
 import '../core/settings.dart';
@@ -570,6 +572,15 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
             icon: Icons.monitor_heart_outlined,
             subtitle: '闪退、卡住时生成报告发给我们；不看聊天记录和钥匙',
             onTap: () => showDiagSheet(context),
+          ),
+          SheetListRow(
+            title: '让 AI 查问题、改软件',
+            icon: Icons.construction_outlined,
+            subtitle: '它会看这台手机的运行报告，能改的直接写插件改',
+            onTap: () {
+              Navigator.of(context).popUntil((route) => route.isFirst);
+              ref.read(genProvider.notifier).startSkill(selfDevSkill);
+            },
           ),
           SheetListRow(
             title: '加入 Deeply 交流群',

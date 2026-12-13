@@ -67,6 +67,10 @@ class ChatScreen extends ConsumerStatefulWidget {
 class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _composer = GlobalKey<ComposerState>();
   final _bannerHeight = ValueNotifier<double>(0);
+  /// 底部那一块（模式胶囊 + 输入框）的高度：主页内容只排在它上面，键盘弹起时不被盖住。
+  final _bottomHeight = ValueNotifier<double>(0);
+  /// 顶栏的高度（含状态栏）：主页内容也不钻到它下面。
+  final _topHeight = ValueNotifier<double>(0);
   Timer? _promoTimer;
 
   @override
@@ -108,6 +112,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void dispose() {
     _promoTimer?.cancel();
     _bannerHeight.dispose();
+    _bottomHeight.dispose();
+    _topHeight.dispose();
     super.dispose();
   }
 
@@ -218,7 +224,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     child: AnimatedSwitcher(
                       duration: settings.motion ? const Duration(milliseconds: 280) : Duration.zero,
                       child: chat == null
-                          ? const _HomeHero(key: ValueKey('home'))
+                          ? ValueListenableBuilder<double>(
+                              key: const ValueKey('home'),
+                              valueListenable: _bottomHeight,
+                              builder: (context, bottomH, _) => ValueListenableBuilder<double>(
+                                valueListenable: _topHeight,
+                                builder: (context, topH, _) => _HomeHero(top: topH, bottom: bottomH + safeBottom),
+                              ),
+                            )
                           : ValueListenableBuilder<double?>(
                               key: ValueKey(chat.id),
                               valueListenable: composerTop,
@@ -243,9 +256,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const _TopBar(),
+                        HeightReporter(notifier: _topHeight, child: const _TopBar()),
                         if (chat != null)
-                          _HeightReporter(
+                          HeightReporter(
                             notifier: _bannerHeight,
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
@@ -278,30 +291,33 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     left: 20,
                     right: 20,
                     bottom: safeBottom,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        AnimatedSwitcher(
-                          duration: settings.motion ? const Duration(milliseconds: 220) : Duration.zero,
-                          transitionBuilder: (c, a) => FadeTransition(
-                            opacity: a,
-                            child: SizeTransition(sizeFactor: a, alignment: Alignment.bottomCenter, child: c),
+                    child: HeightReporter(
+                      notifier: _bottomHeight,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          AnimatedSwitcher(
+                            duration: settings.motion ? const Duration(milliseconds: 220) : Duration.zero,
+                            transitionBuilder: (c, a) => FadeTransition(
+                              opacity: a,
+                              child: SizeTransition(sizeFactor: a, alignment: Alignment.bottomCenter, child: c),
+                            ),
+                            child: chat == null ? const _ModeChips() : const SizedBox(width: double.infinity),
                           ),
-                          child: chat == null ? const _ModeChips() : const SizedBox(width: double.infinity),
-                        ),
-                        EdgeReporter(
-                          notifier: composerTop,
-                          child: Composer(
-                            key: _composer,
-                            hint: switch (chat?.mode) {
-                              'companion' => '说点什么…',
-                              'rp' => '接着演…',
-                              _ => '问点什么',
-                            },
+                          EdgeReporter(
+                            notifier: composerTop,
+                            child: Composer(
+                              key: _composer,
+                              hint: switch (chat?.mode) {
+                                'companion' => '说点什么…',
+                                'rp' => '接着演…',
+                                _ => '问点什么',
+                              },
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                   // 宠物在输入框上面一层：趴在输入框上沿时，身子「藏」到框后面是靠裁切做的
@@ -538,8 +554,31 @@ class _TopBar extends ConsumerWidget {
 }
 
 /// 首页：图标 + 一句诗。
+/// 主页内容的位置：放得下时和以前一样（整屏高度里 Alignment(0, -.22) 的位置），
+/// 放不下时往上推，绝不压到底部的胶囊和输入框；再放不下就在这块区域里滚动。
+class _HeroLayout extends SingleChildLayoutDelegate {
+  const _HeroLayout(this.top, this.bottom);
+  final double top, bottom;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    final full = top + size.height + bottom;
+    final y = ((full - child.height) * .39 - top).clamp(0.0, max(0.0, size.height - child.height)).toDouble();
+    return Offset((size.width - child.width) / 2, y);
+  }
+
+  @override
+  bool shouldRelayout(_HeroLayout old) => old.top != top || old.bottom != bottom;
+}
+
 class _HomeHero extends ConsumerWidget {
-  const _HomeHero({super.key});
+  const _HomeHero({required this.top, required this.bottom});
+
+  /// 顶栏和底部（胶囊 + 输入框）各占掉的高度。
+  final double top, bottom;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -557,50 +596,55 @@ class _HomeHero extends ConsumerWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Align(
-            alignment: const Alignment(0, -.22),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const AppLogo(size: 62),
-                const SizedBox(height: 24),
-                for (final p in parts)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(
-                      p,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontFamily: serifFamily,
-                        fontFamilyFallback: serifFallback,
-                        locale: zhLocale,
-                        fontSize: Tok.groupSize,
-                        letterSpacing: 2,
-                        height: 1.55,
-                        color: t.pageLabel,
+          Padding(
+            padding: EdgeInsets.only(top: top, bottom: bottom),
+            child: CustomSingleChildLayout(
+              delegate: _HeroLayout(top, bottom),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const AppLogo(size: 62),
+                    const SizedBox(height: 24),
+                    for (final p in parts)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          p,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontFamily: serifFamily,
+                            fontFamilyFallback: serifFallback,
+                            locale: zhLocale,
+                            fontSize: Tok.groupSize,
+                            letterSpacing: 2,
+                            height: 1.55,
+                            color: t.pageLabel,
+                          ),
+                        ),
                       ),
+                    if (author.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        '— $author',
+                        style: TextStyle(
+                          fontFamily: serifFamily,
+                          fontFamilyFallback: serifFallback,
+                          locale: zhLocale,
+                          fontSize: Tok.captionSize,
+                          letterSpacing: 1,
+                          color: t.pageLabel2Override ?? t.label3,
+                        ),
+                      ),
+                    ],
+                    const SlotHost(
+                      slot: SlotId.homeCards,
+                      padding: EdgeInsets.fromLTRB(20, 20, 20, 0),
+                      spacing: 12,
                     ),
-                  ),
-                if (author.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    '— $author',
-                    style: TextStyle(
-                      fontFamily: serifFamily,
-                      fontFamilyFallback: serifFallback,
-                      locale: zhLocale,
-                      fontSize: Tok.captionSize,
-                      letterSpacing: 1,
-                      color: t.pageLabel2Override ?? t.label3,
-                    ),
-                  ),
-                ],
-                const SlotHost(
-                  slot: SlotId.homeCards,
-                  padding: EdgeInsets.fromLTRB(20, 20, 20, 0),
-                  spacing: 12,
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
           Positioned(
@@ -1075,40 +1119,3 @@ class _MessageListState extends ConsumerState<_MessageList> {
 }
 
 /// 测量对话顶部横幅（`chat.banner`）的渲染高度，供消息列表让出顶部空间。
-class _HeightReporter extends StatefulWidget {
-  const _HeightReporter({required this.notifier, required this.child});
-  final ValueNotifier<double> notifier;
-  final Widget child;
-
-  @override
-  State<_HeightReporter> createState() => _HeightReporterState();
-}
-
-class _HeightReporterState extends State<_HeightReporter> {
-  void _sync() {
-    if (!mounted) return;
-    final box = context.findRenderObject() as RenderBox?;
-    final h = box != null && box.hasSize ? box.size.height : 0.0;
-    if ((widget.notifier.value - h).abs() > .5) {
-      widget.notifier.value = h;
-    }
-  }
-
-  @override
-  void dispose() {
-    if (widget.notifier.value != 0) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        try {
-          widget.notifier.value = 0;
-        } catch (_) {}
-      });
-    }
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
-    return widget.child;
-  }
-}

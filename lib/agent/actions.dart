@@ -400,11 +400,17 @@ List<ActionChange> _runtimePlugin(AgentContext c, String op, Json j) {
     throw FormatException('插件包缺少入口文件 ${manifest.main}');
   }
 
+  // 重要权限（联网、花额度、替你发消息、改记忆/角色/知识库）不替用户做主：只保留用户以前同意过的。
+  final before = c.changes.read('runtimePlugin', manifest.id);
+  final agreed = before is Map && before['granted'] is List ? (before['granted'] as List).cast<String>() : const <String>[];
   return [
     c.changes.change('runtimePlugin', manifest.id, {
       'id': manifest.id,
       'enabled': true,
-      'granted': manifest.permissions,
+      'granted': [
+        for (final p in manifest.permissions)
+          if (!isSensitivePermission(p) || agreed.contains(p)) p,
+      ],
       'files': files,
     }),
   ];

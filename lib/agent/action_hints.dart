@@ -1,14 +1,14 @@
 import 'card_parser.dart';
 
 const _keywords = <String, List<String>>{
-  'memory': ['记住', '以后', '我叫', '忘掉'],
-  'kb': ['知识库', '设定', '调取', '存进'],
-  'plugin': ['插件', '主页', '页面', '导航', '图标', '布局', '外壳'],
-  'skill': ['技能'],
-  'character': ['角色', '人物', '生成一个'],
-  'persona': ['人设', '身份'],
+  'memory': ['记住', '以后', '我叫', '忘掉', 'remember', 'forget'],
+  'kb': ['知识库', '设定', '调取', '存进', 'knowledge'],
+  'plugin': ['插件', '主页', '页面', '导航', '图标', '布局', '外壳', 'plugin', 'extension'],
+  'skill': ['技能', 'skill'],
+  'character': ['角色', '人物', '生成一个', 'character'],
+  'persona': ['人设', '身份', 'persona'],
   'settings': ['字', '字号', '联网', '思考', '压缩', '动效', '宠物', '深色', '浅色', '模型'],
-  'theme': ['主题', '配色', '颜色'],
+  'theme': ['主题', '配色', '颜色', 'theme', 'color'],
   'chat': ['改名', '新开', '新对话'],
   'key': ['钥匙', 'key', 'api'],
 };

@@ -53,5 +53,12 @@
   "mem_tool_knowledge_search": "（示例文本：正式版内容不公开）",
   "mem_inject_header": "（示例文本：正式版内容不公开）",
   "mem_branch_inject_header": "（示例文本：正式版内容不公开）",
-  "mem_tool_memory_branch": "（示例文本：正式版内容不公开）"
+  "mem_tool_memory_branch": "（示例文本：正式版内容不公开）",
+  "action_plugin_code": "（示例文本：正式版内容不公开）",
+  "self_dev_prompt": "（示例文本：正式版内容不公开）",
+  "self_dev_tool_deeply_docs": "（示例文本：正式版内容不公开）",
+  "self_dev_tool_deeply_examples": "（示例文本：正式版内容不公开）",
+  "self_dev_tool_deeply_diagnose": "（示例文本：正式版内容不公开）",
+  "self_dev_tool_deeply_plugin_source": "（示例文本：正式版内容不公开）",
+  "self_dev_tool_web_fetch": "（示例文本：正式版内容不公开）"
 }

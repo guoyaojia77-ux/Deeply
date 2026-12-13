@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 2.3.3+44
+version: 2.3.3+45
 
 environment:
   sdk: ^3.14.0
@@ -80,6 +80,26 @@ flutter:
     - assets/vault/
     - assets/asr/
     - assets/community/
+    # 「改造 Deeply」给模型查的开发文档和示例插件（与公开仓库同一份文件）
+    - plugins/sdk/deeply.d.ts
+    - docs/插件接口v2.md
+    - docs/插件开发指南.md
+    - docs/记忆接口v1.md
+    - plugins/token-usage/
+    - plugins/token-guard/
+    - plugins/reply-tools/
+    - plugins/md-cards/
+    - plugins/bedtime/
+    - plugins/notes/
+    - plugins/bubble-style/
+    - plugins/prompt-lab/
+    - plugins/keyword-memory/
+    - plugins/home-guardian/
+    - plugins/web-search/
+    - plugins/relay-openai/
+    - plugins/rainbow-cat/plugin.json
+    - plugins/rainbow-cat/main.js
+    - plugins/rainbow-cat/README.md
 
   # 首页诗句用的宋体（Noto Serif CJK SC 的子集，SIL OFL 1.1，见 assets/fonts/OFL.txt）
   fonts:

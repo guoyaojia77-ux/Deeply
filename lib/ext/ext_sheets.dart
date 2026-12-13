@@ -18,6 +18,7 @@ import '../plugins/host.dart' show pluginStoreProvider;
 import '../plugins/plugin_ui.dart' show PluginListSection, installPluginBytes;
 import 'pack_files.dart';
 import 'skill_pack.dart';
+import 'self_dev_skill.dart';
 import 'skill_wizard.dart';
 import 'theme_pack.dart';
 
@@ -404,6 +405,15 @@ class _SkillSheetState extends ConsumerState<_SkillSheet> {
               onTap: () {
                 Navigator.pop(context);
                 ref.read(genProvider.notifier).startSkill(skillWizard);
+              },
+            ),
+            SheetListRow(
+              icon: Icons.construction_outlined,
+              title: '让 AI 改造 Deeply',
+              subtitle: '写插件、改界面、查卡顿，都可以直接说',
+              onTap: () {
+                Navigator.pop(context);
+                ref.read(genProvider.notifier).startSkill(selfDevSkill);
               },
             ),
           ],

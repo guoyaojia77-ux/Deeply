@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -803,7 +804,7 @@ class _PluginDetailState extends ConsumerState<_PluginDetail> {
               SheetListRow(
                 icon: Icons.verified_user_outlined,
                 title: '同意新权限并启用',
-                subtitle: lines.join('；'),
+                subtitle: permissionLinesOf(m.permissions.where((x) => !p.granted.contains(x))).join('；'),
                 onTap: () => host.grant(p.id),
               ),
             ],
@@ -878,6 +879,21 @@ class _PluginDetailState extends ConsumerState<_PluginDetail> {
               title: '运行日志',
               value: '${logs.length} 条',
               onTap: () => _showLogs(context, m.name, logs),
+            ),
+            SheetListRow(
+              icon: Icons.ios_share_rounded,
+              title: '导出插件',
+              subtitle: '存成 zip，发给别人就能导入；不含你在插件里存的数据',
+              onTap: () async {
+                try {
+                  final bytes = await ref.read(pluginStoreProvider).exportZip(p.id);
+                  final name = m.name.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_');
+                  final saved = await FilePicker.saveFile(fileName: 'Deeply-插件-$name.zip', bytes: bytes, mimeType: 'application/zip');
+                  if (saved != null && context.mounted) showToast(context, '已导出');
+                } catch (e) {
+                  if (context.mounted) showToast(context, '没能导出：$e');
+                }
+              },
             ),
             SheetListRow(
               icon: Icons.delete_outline_rounded,

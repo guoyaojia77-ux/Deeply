@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
@@ -20,7 +20,8 @@ const _diag = MethodChannel('deeply/diag');
 /// 只收「后台状况」：手机型号与系统、内存/存储/省电/后台限制、系统记下的退出原因、
 /// 本 App 记下的异常与卡顿、回复的耗时统计、开了哪些显示效果和插件、数据量（只有个数和大小）、
 /// 两个服务器连不连得上。不收：任何消息、角色、记忆、知识库内容，钥匙，账户名，自定义服务器地址。
-Future<String> buildDiagReport(WidgetRef ref) async {
+/// [read] 传 `ref.read`（界面里的 WidgetRef 或模块里的 Ref 都行）。
+Future<String> buildDiagReport(T Function<T>(ProviderListenable<T>) read) async {
   final b = StringBuffer();
   final now = DateTime.now();
   void h(String title) => b
@@ -89,9 +90,9 @@ Future<String> buildDiagReport(WidgetRef ref) async {
 
   // ── App 状态（只有开关、个数、大小）
   h('App 设置与数据量（不含内容）');
-  final st = ref.read(settingsProvider);
+  final st = read(settingsProvider);
   final a = st.appearance;
-  kv('模型来源', ref.read(usesSiteProvider) ? '站点账户' : (ref.read(apiKeyProvider) != null ? '自己的钥匙' : '未设置'));
+  kv('模型来源', read(usesSiteProvider) ? '站点账户' : (read(apiKeyProvider) != null ? '自己的钥匙' : '未设置'));
   kv('服务器', siteBase == kSiteBase ? Uri.parse(siteBase).host : '自定义服务器（地址不收集）');
   kv('默认模型 / 思考', '${st.model} / ${st.think.name}');
   kv('联网搜索', st.webSearch);
@@ -103,12 +104,12 @@ Future<String> buildDiagReport(WidgetRef ref) async {
   kv('壁纸', a.wallpaper.isEmpty || !a.wallpaperOn ? '没开' : '开着（模糊 ${a.wallpaperBlur}）');
   kv('主题包', st.themeId.isEmpty ? '内置' : '已用主题包');
   kv('宠物', st.petOn ? '开（${st.petId}）' : '关');
-  final chats = ref.read(chatsProvider);
+  final chats = read(chatsProvider);
   kv('对话数 / 消息总数', '${chats.length} / ${chats.fold<int>(0, (n, c) => n + c.messages.length)}');
   kv('最长一段对话', '${chats.fold<int>(0, (n, c) => c.messages.length > n ? c.messages.length : n)} 条消息');
-  final book = ref.read(bookProvider);
+  final book = read(bookProvider);
   kv('角色数', book.characters.length);
-  final plugins = ref.read(kernelProvider).plugins;
+  final plugins = read(kernelProvider).plugins;
   kv('开着的插件', plugins.where((p) => p.enabled).map((p) => '${p.id}${p.version == null ? '' : '@${p.version}'}').join('、'));
   kv('关着的插件', plugins.where((p) => !p.enabled).map((p) => p.id).join('、'));
   try {

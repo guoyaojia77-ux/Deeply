@@ -221,7 +221,7 @@ void main() {
     await f.gen.send('导入吧');
     expect(f.source.requests, hasLength(2));
     expect(f.source.requests.last.last.content, allOf(contains('卡片内容不完整或格式有误'), endsWith('导入吧')));
-    expect(f.source.requests.last.last.content, contains('deeply-plugin：create / update'));
+    expect(f.source.requests.last.last.content, contains('deeply-plugin：插件分两种'));
     expect(f.container.read(skillsProvider).values.single.name, '整理助手');
   });
 

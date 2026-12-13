@@ -254,7 +254,7 @@ void main() {
       await _send(container, '帮我整理一下');
       expect(
         source.chatRequests.single.first.content,
-        allOf(contains('<可用操作>'), contains('deeply-plugin：create / update')),
+        allOf(contains('<可用操作>'), contains('deeply-plugin：插件分两种')),
       );
     });
   }

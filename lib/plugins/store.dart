@@ -326,6 +326,22 @@ class PluginStore {
     await f.writeAsString(text);
   }
 
+  /// 把插件包（只有代码和资源，不含它存的用户数据、设置）打成 zip，能直接再导入。
+  Future<Uint8List> exportZip(String id) async {
+    final p = plugins[id];
+    if (p == null) throw PluginInstallError('找不到插件 $id');
+    final dir = Directory(p.dir);
+    final archive = Archive();
+    final files = await dir.list(recursive: true).where((e) => e is File).cast<File>().toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+    for (final f in files) {
+      final rel = f.path.substring(dir.path.length + 1).replaceAll('\\', '/');
+      final bytes = await f.readAsBytes();
+      archive.addFile(ArchiveFile(rel, bytes.length, bytes));
+    }
+    return Uint8List.fromList(ZipEncoder().encode(archive));
+  }
+
   Future<String> readText(String id, String path) async {
     final p = plugins[id];
     final safe = safePath(path);

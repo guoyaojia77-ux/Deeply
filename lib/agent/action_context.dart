@@ -13,6 +13,7 @@ import '../image/image_store.dart';
 import '../llm/key_profiles.dart';
 import '../kernel/memory_api.dart';
 import '../plugins/host.dart';
+import '../plugins/manifest.dart';
 import 'action_settings.dart';
 
 String actionState(Ref ref, Chat chat, {List<({Library library, int count})> libraries = const [], List<String> attached = const []}) {
@@ -90,7 +91,10 @@ List<Map<String, Object?>> _runtimePlugins(Ref ref) {
   try {
     return [
       for (final p in ref.read(pluginHostProvider).plugins.values)
-        {'id': p.id, '名称': p.manifest.name, '启用': p.enabled},
+        {
+          'id': p.id, '名称': p.manifest.name, '启用': p.enabled,
+          if (p.needsConsent) '等用户同意的权限': permissionLinesOf(p.manifest.permissions.where((x) => !p.granted.contains(x))),
+        },
     ];
   } catch (_) {
     return const [];

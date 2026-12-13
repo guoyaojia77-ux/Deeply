@@ -8,6 +8,7 @@ String actionCardsPrompt({required bool allowGlobalMemory}) =>
         .replaceAll('{memory_spec}', _memorySpec(allowGlobalMemory))
         .replaceAll('{knowledge}', ShieldVault.text('action_kb'))
         .replaceAll('{character}', ShieldVault.text('action_character'))
+        .replaceAll('{plugin_code}', ShieldVault.text('action_plugin_code'))
         .replaceAll(
           '{extra}',
           [
@@ -25,7 +26,12 @@ List<String> actionCardHints(Set<String> domains, {required bool allowGlobalMemo
     for (final domain in domains)
       switch (domain) {
         'memory' => 'deeply-memory：${_memorySpec(allowGlobalMemory)}',
-        'skill' || 'plugin' => frameLines.firstWhere((line) => line.startsWith('deeply-$domain：'), orElse: () => ''),
+        'skill' => frameLines.firstWhere((line) => line.startsWith('deeply-skill：'), orElse: () => ''),
+        // 插件有两种：提示词插件一行说清；代码插件要接口说明，否则模型只会做提示词插件去估算。
+        'plugin' => [
+            frameLines.firstWhere((line) => line.startsWith('deeply-plugin：'), orElse: () => ''),
+            ShieldVault.text('action_plugin_code'),
+          ].join('\n'),
         _ => ShieldVault.text('action_$domain'),
       },
     for (final line in frameLines)

@@ -12,13 +12,14 @@ import '../../prompts/companion_prompt.dart';
 import '../../prompts/context_blocks.dart';
 import '../../prompts/rp_prompt.dart';
 import '../api.dart';
+import '../../ext/self_dev_skill.dart';
 import 'common.dart';
 import 'memory_compat.dart';
 import 'models.dart';
 
 export '../../prompts/rp_prompt.dart' show splitMood;
 
-bool isWizardChat(Chat chat) => chat.skillId == charWizardId || chat.skillId == skillWizardId;
+bool isWizardChat(Chat chat) => chat.skillId == charWizardId || chat.skillId == skillWizardId || chat.skillId == selfDevId;
 
 KernelPlugin promptCorePlugin(Ref ref) => BuiltinPlugin('builtin.prompt-core', '基础提示词', (k) {
   List<LlmMessage> base(Chat chat) {
@@ -27,6 +28,7 @@ KernelPlugin promptCorePlugin(Ref ref) => BuiltinPlugin('builtin.prompt-core', '
     final skill = switch (chat.skillId) {
       charWizardId => charWizard,
       skillWizardId => skillWizard,
+      selfDevId => selfDevSkill,
       _ => ref.read(skillsProvider)[chat.skillId],
     };
     return switch (chat.mode) {

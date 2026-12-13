@@ -8,6 +8,9 @@ import '../core/tokens.dart';
 import '../core/widgets.dart';
 import '../data/chat_store.dart';
 import '../data/models.dart';
+import '../plugins/host.dart';
+import '../plugins/manifest.dart';
+import '../plugins/plugin_ui.dart' show showPluginDetail;
 import 'action_log.dart';
 import 'card_parser.dart';
 
@@ -103,6 +106,7 @@ class AgentReceiptView extends ConsumerWidget {
           children: [
             if (status == 'applied' && receipt?.destructive == true && receipt?.canUndo == false)
               Text('撤销期限已过', style: t.rowSubtitleStyle),
+            if (status == 'applied' && card.fence == 'plugin') ?_pluginConsent(context, ref, card),
           ],
         ),
         if (details != null) _ReceiptDetails(details: details),
@@ -185,4 +189,24 @@ class _AgentHistory extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// AI 装的插件要了重要权限时，回执里直接给出「去同意」：插件在用户同意前不会运行。
+Widget? _pluginConsent(BuildContext context, WidgetRef ref, ActionCard card) {
+  final json = card.json ?? const <String, dynamic>{};
+  final manifest = json['manifest'] is Map ? json['manifest'] as Map : const {};
+  final id = manifest['id'] ?? json['id'];
+  final name = manifest['name'] ?? json['name'];
+  final plugins = ref.watch(pluginHostProvider).plugins.values;
+  final plugin = plugins.where((p) => p.id == id).firstOrNull ?? plugins.where((p) => p.manifest.name == name).firstOrNull;
+  if (plugin == null || !plugin.needsConsent) return null;
+  final lines = permissionLinesOf(plugin.manifest.permissions.where((p) => !plugin.granted.contains(p)));
+  final t = Tok.of(context);
+  return Pressable(
+    onTap: () => showPluginDetail(context, plugin.id),
+    child: Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text('还要你同意才会运行：${lines.join('；')}　去同意 ›', style: t.rowSubtitleStyle.copyWith(color: t.accent)),
+    ),
+  );
 }

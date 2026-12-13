@@ -331,6 +331,36 @@ void main() {
     expect(tester.getBottomLeft(find.text('底部锚点')).dy, greaterThan(780));
   });
 
+  testWidgets('横排里放不下的长文字换行显示，不被截断也不溢出', (tester) async {
+    const long = '累计 输入 12.3k（命中 45%）· 输出 1.6k · 8 轮 · 近 20 轮均值 52%';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Tok.light, 16),
+        home: Scaffold(
+          body: SizedBox(
+            width: 240,
+            child: UiNodeView(
+              node: const {
+                'type': 'row',
+                'props': {'gap': 8},
+                'children': [
+                  {'type': 'text', 'props': {'text': long}},
+                  {'type': 'button', 'props': {'label': '重置'}, 'on': {'tap': 'reset'}},
+                ],
+              },
+              onAction: (_, _) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    final text = tester.getSize(find.text(long));
+    final button = tester.getRect(find.text('重置'));
+    expect(text.height, greaterThan(30), reason: '长文字要换成多行');
+    expect(button.right, lessThanOrEqualTo(240), reason: '按钮留在可见范围里');
+  });
+
   testWidgets('未知 type 或空节点渲染为空且不崩溃', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

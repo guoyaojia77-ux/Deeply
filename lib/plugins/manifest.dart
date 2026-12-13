@@ -199,16 +199,30 @@ class PluginManifest {
   ];
 
   /// 导入时给用户看的权限说明，一行一条。
-  List<String> get permissionLines {
-    final hosts = networkHosts;
-    return [
-      if (hosts.isNotEmpty) hosts.contains('*') ? '联网访问任意网站' : '联网访问 ${hosts.join('、')}',
-      for (final p in permissions)
-        ?_permissionText[p],
-      if (api == 1 && settings.any((s) => s.type == 'secret')) '能读取你填写的钥匙',
-    ];
-  }
+  List<String> get permissionLines => [
+    ...permissionLinesOf(permissions),
+    if (api == 1 && settings.any((s) => s.type == 'secret')) '能读取你填写的钥匙',
+  ];
 }
+
+/// 任意一组权限的说明，一行一条（联网合成一行）。
+List<String> permissionLinesOf(Iterable<String> permissions) {
+  final hosts = [
+    for (final p in permissions)
+      if (p.startsWith('network:') && p != 'network:user') p.substring(8),
+  ];
+  return [
+    if (hosts.isNotEmpty) hosts.contains('*') ? '联网访问任意网站' : '联网访问 ${hosts.join('、')}',
+    for (final p in permissions)
+      ?_permissionText[p],
+  ];
+}
+
+/// 重要权限：能把数据带出手机、花用户的钱、替用户发消息、改用户的资料。
+/// AI 用操作卡装插件时这些不自动给，要用户自己点同意（作者 2026-12-13）。
+bool isSensitivePermission(String p) => p.startsWith('network:') || const {
+  'llm', 'llm.provide', 'chat.send', 'memory.write', 'memory.store.provide', 'characters.write', 'knowledge.write',
+}.contains(p);
 
 const _permissionText = {
   'chat.read': '读取当前对话',

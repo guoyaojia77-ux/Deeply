@@ -22,9 +22,19 @@ abstract final class CapKey {
   static const web = 'web'; // 单个 WebService
   static const renderMessage = 'render.message'; // 列表 MessageRenderer
   static const tools = 'tools'; // 列表 ToolSpec
+  static const toolRunners = 'tools.runners'; // 列表 BuiltinTool：内置模块自己执行的工具（JS 插件的工具走插件宿主）
   static const appearanceTokens = 'appearance.tokens'; // 单个 Map<String, Object?>
   static const appearanceComponents = 'appearance.components'; // 单个 StyleRegistry
   static const chatViewportFollow = 'chat.viewport.follow'; // 单个 ChatViewportFollow
+}
+
+/// 内置模块提供的模型工具：同时往 [CapKey.tools] 登记 [schema]，往 [CapKey.toolRunners] 登记自己，
+/// 对话里模型调到 [name] 时由宿主交给 [run]。返回值是给模型看的结果（字符串或可转 JSON 的值）。
+class BuiltinTool {
+  const BuiltinTool(this.schema, this.run);
+  final Map<String, dynamic> schema;
+  final Future<Object?> Function(Map<String, Object?> args, String chatId) run;
+  String get name => '${(schema['function'] as Map)['name']}';
 }
 
 /// 消息列表可视区的底边变了（键盘弹起 / 收起、输入框变高变矮）时，列表怎么挪。

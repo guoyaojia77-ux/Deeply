@@ -73,3 +73,41 @@ class RenderEdge extends RenderProxyBox {
     super.detach();
   }
 }
+
+/// 把子树的高度报给 [notifier]：在布局层量，子树里任何东西变高变矮（比如插件异步加载、刷新）都能报到，
+/// 不依赖外层重建。离开界面时报 0。
+class HeightReporter extends SingleChildRenderObjectWidget {
+  const HeightReporter({super.key, required this.notifier, super.child});
+  final ValueNotifier<double> notifier;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => RenderHeightReport(notifier);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderHeightReport renderObject) => renderObject.notifier = notifier;
+}
+
+class RenderHeightReport extends RenderProxyBox {
+  RenderHeightReport(this.notifier);
+  ValueNotifier<double> notifier;
+
+  void _report(double h) => SchedulerBinding.instance.addPostFrameCallback((_) {
+    try {
+      if ((notifier.value - h).abs() > .5) notifier.value = h;
+    } catch (_) {
+      // notifier 已随页面释放
+    }
+  });
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    _report(size.height);
+  }
+
+  @override
+  void detach() {
+    _report(0);
+    super.detach();
+  }
+}

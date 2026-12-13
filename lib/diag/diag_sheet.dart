@@ -33,7 +33,7 @@ class _DiagSheetState extends ConsumerState<_DiagSheet> {
   Future<void> _run() async {
     setState(() => _busy = true);
     try {
-      final text = await buildDiagReport(ref);
+      final text = await buildDiagReport(ref.read);
       if (mounted) setState(() => _report = text);
     } catch (e) {
       // 生成报告本身出错：如实说，并记进记录本，下次报告里能看到

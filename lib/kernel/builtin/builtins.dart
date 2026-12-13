@@ -18,6 +18,7 @@ import 'memory_recall.dart';
 import 'memory_store.dart';
 import 'models.dart';
 import 'prompt.dart';
+import 'self_dev.dart';
 import 'shell.dart';
 
 final promptClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
@@ -29,6 +30,7 @@ void registerBuiltins(KernelImpl kernel, Ref ref) {
     promptCorePlugin(ref),
     skillsPlugin(ref),
     actionCardsPlugin(ref),
+    selfDevPlugin(ref),
     MemoryStorePlugin(ref),
     memoryConsolidatePlugin(),
     memoryRecallPlugin(),

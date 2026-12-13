@@ -859,7 +859,10 @@ class GenNotifier extends Notifier<GenState> {
     void Function(String, String) progress,
   ) async {
     final events = _kernel.events;
-    if (_memory == null && !events.hasListeners(Ev.toolsBefore) && !events.hasListeners(Ev.toolsAfter)) {
+    BuiltinTool? runner(String name) =>
+        _kernel.caps.all<BuiltinTool>(CapKey.toolRunners).where((tool) => tool.name == name).firstOrNull;
+    if (_memory == null && runner(originalName) == null &&
+        !events.hasListeners(Ev.toolsBefore) && !events.hasListeners(Ev.toolsAfter)) {
       return plugins.runTool(originalName, raw, into: contribution, onProgress: progress);
     }
     Object? args;
@@ -879,7 +882,10 @@ class GenNotifier extends Notifier<GenState> {
         name = '${edited['name'] ?? name}';
         if (edited.containsKey('args')) args = edited['args'];
       }
-      result = await _memory?.tool(name, args, chatId) ??
+      final builtin = runner(name);
+      result = builtin != null
+          ? await _runBuiltinTool(builtin, args, chatId)
+          : await _memory?.tool(name, args, chatId) ??
           await plugins.runToolResult(name, jsonEncode(args), into: contribution, onProgress: progress);
     }
     final after = await events.intercept(Ev.toolsAfter, <String, Object?>{'name': name, 'args': args, 'result': result});
@@ -887,6 +893,16 @@ class GenNotifier extends Notifier<GenState> {
     final value = updated is Map && updated.containsKey('ok')
         ? updated['content'] ?? updated['error'] ?? '' : updated;
     return value is String ? value : jsonEncode(value);
+  }
+
+  /// 内置工具出错时把原话交给模型（它据此改参数或换办法），同时记进诊断日志。
+  Future<Object?> _runBuiltinTool(BuiltinTool tool, Object? args, String chatId) async {
+    try {
+      return await tool.run(args is Map ? args.cast<String, Object?>() : const {}, chatId);
+    } catch (e, st) {
+      DiagLog.instance?.error('内置工具 ${tool.name}', e, st);
+      return {'ok': false, 'error': '$e'};
+    }
   }
 
   void Function(RequestUsage) _backgroundUsage(Chat chat, MsgVersion version) => (usage) {

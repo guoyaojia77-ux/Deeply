@@ -24,6 +24,7 @@ import 'package:pocket_tavern/core/settings.dart';
 import 'package:pocket_tavern/core/shield_vault.dart';
 import 'package:pocket_tavern/data/chat_store.dart';
 import 'package:pocket_tavern/data/models.dart';
+import 'package:pocket_tavern/ext/self_dev_skill.dart';
 import 'package:pocket_tavern/ext/skill_pack.dart';
 import 'package:pocket_tavern/ext/theme_pack.dart';
 import 'package:pocket_tavern/pets/pet_pack.dart';
@@ -32,6 +33,7 @@ import 'package:pocket_tavern/kernel/builtin/models.dart';
 import 'package:pocket_tavern/kernel/kernel.dart';
 import 'package:pocket_tavern/llm/model_source.dart';
 import 'package:pocket_tavern/llm/providers.dart';
+import 'package:pocket_tavern/plugins/default_plugins.dart';
 import 'package:pocket_tavern/plugins/host.dart';
 import 'package:pocket_tavern/plugins/manifest.dart';
 import 'package:pocket_tavern/plugins/store.dart';
@@ -115,6 +117,13 @@ void main() {
     while (!await check()) {
       if (DateTime.now().isAfter(limit)) fail('插件结果未就绪');
       await Future<void>.delayed(const Duration(milliseconds: 15));
+    }
+  }
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+      await tester.pump();
     }
   }
 
@@ -306,6 +315,157 @@ deeply.commands.handle('memory-probe', async () => {
     await tester.pumpAndSettle();
     expect(find.text('默认气泡'), findsOneWidget);
     expect(find.text('夜航'), findsNothing);
+  });
+
+  // 2026-12-13 作者实测：让 AI 做「每轮下面的 token 显示器」，AI 只会做提示词插件（让模型估算），界面上什么都没有。
+  // 根因是操作卡说明里只有提示词插件的格式。这里锁住两件事：说明里给的示例代码真能跑；
+  // 照说明写的代码插件经操作卡装上后，每条回答下面显示接口返回的真实用量。
+  testWidgets('操作卡说明里的代码插件示例能装能显示', (tester) async {
+    final spec = ShieldVault.text('action_plugin_code');
+    final start = spec.indexOf('\n', spec.indexOf('例子（'));
+    final code = spec.substring(start + 1, spec.indexOf('这个例子要的权限'));
+    final permissions = (jsonDecode(spec.substring(spec.indexOf('[', spec.indexOf('这个例子要的权限')),
+      spec.lastIndexOf(']') + 1)) as List).cast<String>();
+    await tester.runAsync(() => install(code, permissions));
+    await tester.pumpWidget(frame(const SlotHost(slot: SlotId.messageFooter, ctx: {
+      'chatId': 'chat', 'messageId': 'm1', 'role': 'assistant', 'text': '你好呀',
+    })));
+    await settle(tester);
+    expect(find.text('3 字'), findsOneWidget);
+    await tester.tap(find.text('隐藏'));
+    await tester.runAsync(() => eventually(() async =>
+      (await host.callHost('probe', 'storage.get', {'key': 'hidden'}) as Map?)?['m1'] == true));
+    await settle(tester);
+    expect(find.text('3 字'), findsNothing);
+  });
+
+  testWidgets('AI 用操作卡装的 token 插件，下一轮回答下面显示真实用量', (tester) async {
+    const main = "var usage = {};\n"
+        "deeply.storage.get('usage').then(function (v) { usage = Object.assign(v || {}, usage); deeply.slots.refresh('message.footer'); });\n"
+        "deeply.on('reply.done', function (p) { usage[p.messageId] = p.usage; deeply.storage.set('usage', usage); deeply.slots.refresh('message.footer'); });\n"
+        "deeply.slots.contribute('message.footer', function (ctx) {\n"
+        "  var u = ctx.role === 'assistant' ? usage[ctx.messageId] : null;\n"
+        "  if (!u) return null;\n"
+        "  return {type: 'text', props: {text: '输入 ' + u.input + ' · 命中缓存 ' + u.cached + ' · 输出 ' + u.output, style: 'caption'}};\n"
+        "}, {id: 'token-meter'});\n";
+    final card = jsonEncode({
+      'op': 'install',
+      'manifest': {'api': 2, 'id': 'token-meter', 'name': 'Token 显示器', 'version': '1.0.0',
+        'description': '每轮回答下面显示用量', 'permissions': ['slots', 'chat.read', 'storage']},
+      'main': main,
+    });
+    source.respond = (round) => round == 1
+        ? Stream.value(LlmChunk(content: '装好了。\n```deeply-plugin\n$card\n```'))
+        : Stream.fromIterable(const [
+            LlmChunk(content: '收到'),
+            LlmChunk(promptTokens: 1200, cachedTokens: 1000, completionTokens: 85),
+          ]);
+    await tester.runAsync(() async {
+      await send('帮我做个 token 显示器插件');
+      await eventually(() async => container.read(pluginHostProvider).plugins.containsKey('token-meter'));
+      await send('你好');
+    });
+    final reply = chat.messages.last;
+    expect(reply.content, '收到');
+    await tester.pumpWidget(frame(SlotHost(slot: SlotId.messageFooter, ctx: {
+      'chatId': chat.id, 'messageId': reply.id, 'role': 'assistant', 'text': reply.content,
+    })));
+    await settle(tester);
+    expect(find.text('输入 1200 · 命中缓存 1000 · 输出 85'), findsOneWidget);
+  });
+
+  testWidgets('AI 装插件：普通权限直接给，联网等重要权限要用户同意后才运行', (tester) async {
+    final card = jsonEncode({
+      'op': 'install',
+      'manifest': {'api': 2, 'id': 'net-probe', 'name': '联网探针', 'version': '1.0.0',
+        'permissions': ['slots', 'storage', 'network:api.deepseek.com']},
+      'main': "deeply.storage.set('ran', true);",
+    });
+    source.respond = (round) => Stream.value(LlmChunk(content: '装好了。\n```deeply-plugin\n$card\n```'));
+    await tester.runAsync(() async {
+      await send('帮我装个插件');
+      await eventually(() async => container.read(pluginHostProvider).plugins.containsKey('net-probe'));
+    });
+    var p = container.read(pluginHostProvider).plugins['net-probe']!;
+    expect(p.granted, ['slots', 'storage']);
+    expect(p.needsConsent, isTrue);
+    expect(container.read(pluginHostProvider).active.map((p) => p.id), isNot(contains('net-probe')));
+    await tester.runAsync(() async {
+      await host.grant('net-probe');
+      await eventually(() async => await host.callHost('net-probe', 'storage.get', {'key': 'ran'}) == true);
+    });
+    p = container.read(pluginHostProvider).plugins['net-probe']!;
+    expect(p.needsConsent, isFalse);
+  });
+
+  test('自我改造工具只在「改造 Deeply」对话里给模型，调用结果回到模型', () async {
+    source.respond = (_) => Stream.value(const LlmChunk(content: '收到'));
+    await send('你好');
+    expect(source.toolNames.last, isNot(contains('deeply_docs')));
+
+    final gen = container.read(genProvider.notifier)..startSkill(selfDevSkill);
+    final devChat = container.read(chatsProvider).firstWhere((c) => c.skillId == selfDevId);
+    expect(container.read(currentChatProvider), devChat.id);
+    source.respond = (_) async* {
+      final last = source.requests.last.last;
+      if (last.role == 'user' && last.content.contains('每条回答下面能放东西吗')) {
+        yield const LlmChunk(toolCallDeltas: [
+          {'index': 0, 'id': 'd1', 'function': {'name': 'deeply_docs', 'arguments': '{"topic":"SDK#插槽"}'}},
+        ]);
+      } else {
+        yield const LlmChunk(content: '查完了');
+      }
+    };
+    await gen.send('每条回答下面能放东西吗');
+    final asked = source.requests.indexWhere((r) => r.last.role == 'user' && r.last.content.contains('每条回答下面能放东西吗'));
+    expect(source.toolNames[asked], containsAll(['deeply_docs', 'deeply_examples', 'deeply_diagnose', 'deeply_plugin_source', 'web_fetch']));
+    expect(source.requests[asked].first.content, contains('改造 Deeply'));
+    final answered = source.requests.lastWhere((r) => r.last.role == 'tool');
+    expect(answered.last.content, contains('message.footer'));
+    expect(devChat.messages.last.content, '查完了');
+  });
+
+  test('默认插件：首次自动装上并运行；删了不再装回来', () async {
+    await installDefaultPlugins(container);
+    final plugins = container.read(pluginHostProvider).plugins;
+    expect(plugins.keys, containsAll(kDefaultPlugins));
+    for (final id in kDefaultPlugins) {
+      expect(plugins[id]!.needsConsent, isFalse);
+      expect(plugins[id]!.manifest.permissions.where(isSensitivePermission), isEmpty);
+    }
+    await host.remove('token-guard');
+    await installDefaultPlugins(container);
+    expect(container.read(pluginHostProvider).plugins.keys, isNot(contains('token-guard')));
+  });
+
+  test('默认插件带重要权限时不自动装', () async {
+    final bundle = _FakeBundle({
+      'plugins/net-default/plugin.json': jsonEncode({'api': 2, 'id': 'net-default', 'name': '联网默认', 'main': 'main.js',
+        'permissions': ['network:example.com']}),
+      'plugins/net-default/main.js': '',
+    });
+    await installDefaultPlugins(container, ids: ['net-default'], bundle: bundle);
+    expect(container.read(pluginHostProvider).plugins.keys, isNot(contains('net-default')));
+  });
+
+  test('Token 管家：新对话第一轮没缓存不提醒，命中率从高掉到低才提醒', () async {
+    final toasts = <String>[];
+    final sub = host.uiRequests.listen((r) {
+      if (r.kind == 'toast') toasts.add('${r.data['text']}');
+      r.done.complete(null);
+    });
+    addTearDown(sub.cancel);
+    await bundled('token-guard');
+    Future<void> round(String chatId, int input, int cached) async {
+      kernel.events.emit(Ev.replyDone, {'chatId': chatId, 'messageId': newId(), 'text': '好',
+        'usage': {'input': input, 'output': 50, 'cached': cached, 'reasoning': 0}});
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+    }
+    await round('c1', 8000, 0);
+    await round('c1', 9000, 8000);
+    expect(toasts, isEmpty);
+    await round('c1', 9500, 1000);
+    expect(toasts.single, contains('从 89% 掉到 11%'));
   });
 
   // 验收判据 3：主控当场写的、从没讨论过的插件（plugins/bedtime），宿主一行不改。
@@ -674,6 +834,7 @@ class _Source implements ModelSource {
   final requests = <List<LlmMessage>>[];
   final models = <String>[];
   final nativeWeb = <bool>[];
+  final toolNames = <List<String>>[];
   Stream<LlmChunk> Function(int round) respond = (_) => Stream.value(const LlmChunk(content: '收到'));
 
   @override
@@ -694,7 +855,20 @@ class _Source implements ModelSource {
   }) {
     models.add(model);
     nativeWeb.add(webSearch);
+    toolNames.add([for (final t in tools) '${(t['function'] as Map)['name']}']);
     requests.add([...messages]);
     return respond(requests.length);
+  }
+}
+
+class _FakeBundle extends CachingAssetBundle {
+  _FakeBundle(this.files);
+  final Map<String, String> files;
+  @override
+  Future<ByteData> load(String key) async {
+    final text = files[key];
+    if (text == null) throw FlutterError('没有资源 $key');
+    final bytes = utf8.encode(text);
+    return ByteData.sublistView(Uint8List.fromList(bytes));
   }
 }

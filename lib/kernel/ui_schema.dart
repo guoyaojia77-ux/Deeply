@@ -403,7 +403,10 @@ class UiNodeView extends StatelessWidget {
     }
 
     final wantsMax = props['mainAxisSize'] == 'max' || hasFlexibleChild || mainAlign != MainAxisAlignment.start;
-    final needsLayout = wantsMax || (axis == Axis.horizontal && crossAlign == CrossAxisAlignment.stretch);
+    // 横排里的文字放不下时要能换行，而不是被截掉：宽度有界时，没写 flex 的文字自动变成可伸缩（loose）。
+    bool isText(Map<String, dynamic> c) => c['type'] == 'text' || c['type'] == 'markdown';
+    final wrapsText = axis == Axis.horizontal && children.any(isText);
+    final needsLayout = wantsMax || wrapsText || (axis == Axis.horizontal && crossAlign == CrossAxisAlignment.stretch);
 
     Widget buildWithBounds(bool boundedMain, bool boundedCross) {
       final out = <Widget>[];
@@ -432,6 +435,8 @@ class UiNodeView extends StatelessWidget {
                 ? Flexible(key: k, flex: flex.clamp(1, 20), child: w)
                 : Expanded(key: k, flex: flex.clamp(1, 20), child: w),
           );
+        } else if (wrapsText && boundedMain && isText(c)) {
+          out.add(Flexible(key: _nodeKey(c), child: _child(c, withKey: false)));
         } else {
           out.add(_child(c));
         }

@@ -281,11 +281,12 @@ class PluginHost extends Notifier<PluginHostState> {
 
   // ───────────── 给界面用 ─────────────
 
-  Future<InstalledPlugin> install(PluginPackage pkg) async {
+  /// [granted] 默认是插件要的全部权限（用户在导入页看过并点了安装）；AI 代装时只给非重要权限。
+  Future<InstalledPlugin> install(PluginPackage pkg, {List<String>? granted}) async {
     await ready;
     await _kernel.unregister(pkg.manifest.id);
     _stopWorker(pkg.manifest.id);
-    final p = await _store.install(pkg, granted: pkg.manifest.permissions);
+    final p = await _store.install(pkg, granted: granted ?? pkg.manifest.permissions);
     final toggles = Map.of(state.toggles)..[p.id] = await _store.toggles(p.id);
     state = PluginHostState(plugins: Map.of(_store.plugins), toggles: toggles, tools: state.tools, revision: state.revision + 1);
     if (pkg.manifest.theme case final theme?) await _installTheme(p, theme, apply: false);
@@ -1334,7 +1335,14 @@ class PluginHost extends Notifier<PluginHostState> {
     {required Object identity, required int revision, Map<String, Object?> data = const {}, Widget Function()? fallback}
   ) => _PluginNode(key: ValueKey(identity), revision: revision, fallback: fallback,
     load: () async {
-      final node = await load();
+      final Object? node;
+      try {
+        node = await load();
+      } catch (error) {
+        // 插槽出错时界面上留空（不挡对话），但原话记进插件日志，不能悄悄吞掉。
+        _log(p.id, 'error', '插槽 $slot 出错：$error');
+        rethrow;
+      }
       final settings = slot == SlotId.settingsSections && p.manifest.settings.isNotEmpty
           ? _visibleSettings(p, await _store.settings(p.id)) : null;
       return (node: node, settings: settings);

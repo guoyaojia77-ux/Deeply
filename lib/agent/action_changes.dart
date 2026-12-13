@@ -391,7 +391,8 @@ class ActionChanges {
     final manifestJson = jsonDecode(utf8.decode(files['plugin.json']!));
     if (manifestJson is! Map<String, dynamic>) throw const FormatException('plugin.json 格式有误');
     final manifest = PluginManifest.parse(manifestJson);
-    await host.install(PluginPackage(manifest, files));
+    final granted = snap['granted'] is List ? (snap['granted'] as List).whereType<String>().toList() : const <String>[];
+    await host.install(PluginPackage(manifest, files), granted: granted);
     if (!enabled) await host.setEnabled(manifest.id, false);
   }
 

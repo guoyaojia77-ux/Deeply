@@ -27,6 +27,7 @@ import 'kernel/shell.dart';
 import 'kernel/slots.dart';
 import 'pets/pet_pack.dart';
 import 'plugins/host.dart';
+import 'plugins/default_plugins.dart';
 import 'plugins/plugin_ui.dart';
 import 'plugins/store.dart';
 
@@ -82,6 +83,7 @@ Future<void> main() async {
   final host = container.read(pluginHostProvider.notifier);
   container.read(genProvider);
   await host.ready;
+  await installDefaultPlugins(container);
   host.navigationContext = () => _navigator.currentState?.overlay?.context;
   container.listen(chatsProvider, (previous, next) {
     if (previous == null || previous.length == next.length && previous.toSet().containsAll(next)) return;
