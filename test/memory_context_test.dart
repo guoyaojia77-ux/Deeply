@@ -99,16 +99,16 @@ Future<ProviderContainer> _container({
   Directory? directory,
   Character? character,
   List<Character> otherCharacters = const [],
-  int compressAt = 0,
+  Map<String, Object> prefs = const {},
   SqliteMemoryStore? memory,
 }) async {
-  SharedPreferences.setMockInitialValues({'compressAt': compressAt});
-  final prefs = await SharedPreferences.getInstance();
+  SharedPreferences.setMockInitialValues(prefs);
+  final prefStore = await SharedPreferences.getInstance();
   final file = _ChatFile();
   final ownSource = official ?? _Source();
   final container = ProviderContainer(
     overrides: [
-      prefsProvider.overrideWithValue(prefs),
+      prefsProvider.overrideWithValue(prefStore),
       if (memory != null) nativeMemoryStoreProvider.overrideWith((_) async => memory),
       initialChatsProvider.overrideWithValue([?chat, ...otherChats]),
       chatFileProvider.overrideWithValue(file),

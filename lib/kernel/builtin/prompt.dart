@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../characters/char_wizard.dart';
+import '../../core/settings.dart';
 import '../../core/shield_vault.dart';
 import '../../data/characters.dart';
 import '../../data/models.dart';
@@ -119,14 +120,16 @@ Future<RequestDraft> buildDraft(
       (producer.where == 'supplement' ? draft.supplements : draft.segments).add(part);
     }
   }
+  // 设置里的记忆 / 知识库开关对所有提供者都算数（内置记忆管线在 prepare 里按同一组开关处理）
+  final settings = ref.read(settingsProvider);
   final memory = k.caps.get<MemoryService>(CapKey.memory);
-  if (memory != null && memory is! CompatMemory) {
+  if (settings.memoryOn && memory != null && memory is! CompatMemory) {
     for (final item in await memory.recall(ctx)) {
       draft.segments.add(Segment(id: 'memory.${item.id}', owner: 'memory', text: item.text));
     }
   }
   final knowledge = k.caps.get<KnowledgeService>(CapKey.knowledge);
-  if (includeKnowledge && knowledge != null && knowledge is! CompatKnowledge && libraries.isNotEmpty) {
+  if (includeKnowledge && settings.knowledgeOn && knowledge != null && knowledge is! CompatKnowledge && libraries.isNotEmpty) {
     for (final hit in await knowledge.search(ctx.userText, baseIds: libraries)) {
       draft.supplements.add(Segment(id: 'knowledge.${hit.baseId}', owner: 'knowledge', text: hit.text));
     }

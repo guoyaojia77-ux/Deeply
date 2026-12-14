@@ -96,7 +96,8 @@ Future<String> buildDiagReport(T Function<T>(ProviderListenable<T>) read) async 
   kv('服务器', siteBase == kSiteBase ? Uri.parse(siteBase).host : '自定义服务器（地址不收集）');
   kv('默认模型 / 思考', '${st.model} / ${st.think.name}');
   kv('联网搜索', st.webSearch);
-  kv('自动压缩阈值', st.compressAt);
+  kv('记忆', st.memoryOn);
+  kv('知识库', st.knowledgeOn);
   kv('全局记忆', st.globalMemory);
   kv('深浅色 / 字号', '${st.themeMode.name} / ${st.fontSize}');
   kv('配色 / 材质', '${st.palette.name} / ${st.finish.name}');

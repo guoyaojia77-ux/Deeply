@@ -344,15 +344,27 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
         ],
       ),
       SheetSection(
-        title: '长对话自动压缩',
-        foot:
-            '对话太长时自动把前面的内容整理成摘要。用站点账户时会更早整理，因为站点只保留最近几轮。'
-            '选「关」时，站点账户仍会自动整理。',
+        padding: 0,
+        foot: '记忆：聊多了会在后台把内容整理成记忆和前情摘要，要额外调用模型；回答时带上相关记忆，输入会变多。'
+            '关掉后不整理也不带，长对话只发最近放得下的部分，更早的内容 AI 会忘。\n'
+            '知识库：回答前按问题查对话关联的知识库，带上相关资料，输入会变多、缓存命中可能变低。关掉后所有对话都不查。\n'
+            '两个都会影响扣费，按需要自己取舍。',
         children: [
-          Seg<int>(
-            items: const [(0, '关'), (40000, '40k'), (60000, '60k'), (100000, '100k')],
-            value: settings.compressAt,
-            onChanged: (value) => store.update((s) => s.copyWith(compressAt: value)),
+          SheetListRow(
+            icon: Icons.bookmark_border_rounded,
+            title: '记忆',
+            trailing: AppSwitch(
+              value: settings.memoryOn,
+              onChanged: (value) => store.update((s) => s.copyWith(memoryOn: value)),
+            ),
+          ),
+          SheetListRow(
+            icon: Icons.menu_book_outlined,
+            title: '知识库',
+            trailing: AppSwitch(
+              value: settings.knowledgeOn,
+              onChanged: (value) => store.update((s) => s.copyWith(knowledgeOn: value)),
+            ),
           ),
         ],
       ),

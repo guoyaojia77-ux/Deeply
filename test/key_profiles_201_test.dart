@@ -137,7 +137,7 @@ void main() {
   });
 
   test('对话里导入，HTTP 请求体与对话 JSON 都只有打码版，撤销移除配置', () async {
-    SharedPreferences.setMockInitialValues({'compressAt': 0});
+    SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     KeyProfiles? stored;
     final container = ProviderContainer(

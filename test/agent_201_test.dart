@@ -107,7 +107,7 @@ class _Fixture {
 }
 
 Future<_Fixture> _fixture({bool direct = true, DateTime Function()? clock}) async {
-  SharedPreferences.setMockInitialValues({'compressAt': 0, 'aiDirectActions': direct, 'webSearch': clock != null});
+  SharedPreferences.setMockInitialValues({'aiDirectActions': direct, 'webSearch': clock != null});
   final prefs = await SharedPreferences.getInstance();
   final dir = await Directory.systemTemp.createTemp('deeply-agent-');
   addTearDown(() => dir.delete(recursive: true));
@@ -295,7 +295,8 @@ void main() {
     final f = await _fixture();
     final prefs = f.container.read(prefsProvider);
     for (final (field, value) in <(String, Object)>[
-      ('compressAt', 40000),
+      ('memoryOn', false),
+      ('knowledgeOn', false),
       ('globalMemory', true),
       ('webSearch', true),
       ('think', 'off'),

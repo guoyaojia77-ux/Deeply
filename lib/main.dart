@@ -116,7 +116,7 @@ final _navigator = GlobalKey<NavigatorState>();
 
 Map<String, Object?> _settingsPayload(AppSettings s) => {
   'themeMode': s.themeMode.name, 'fontSize': s.fontSize, 'model': s.model, 'think': s.think.name,
-  'webSearch': s.webSearch, 'compressAt': s.compressAt, 'globalMemory': s.globalMemory,
+  'webSearch': s.webSearch, 'memoryOn': s.memoryOn, 'knowledgeOn': s.knowledgeOn, 'globalMemory': s.globalMemory,
   'aiDirectActions': s.aiDirectActions, 'motion': s.motion, 'aurora': s.aurora, 'lastSlogan': s.lastSlogan,
   'palette': s.palette.name, 'finish': s.finish.name, 'petOn': s.petOn, 'petId': s.petId,
   'petLeft': s.petLeft, 'petY': s.petY, 'petPerch': s.petPerch, 'petX': s.petX,

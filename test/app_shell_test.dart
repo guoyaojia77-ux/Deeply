@@ -69,7 +69,6 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({
       'webSearch': true,
-      'compressAt': 0,
       'aiDirectActions': true,
       'petOn': false,
       'motion': false,

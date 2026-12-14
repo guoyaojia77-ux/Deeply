@@ -181,5 +181,74 @@ void main() {
     expect((await memory.records(scopes: {'chat:c1'})).single.text, '喜欢散步');
     expect(await memory.records(scopes: {'chat:c1'}, status: 'archived'), hasLength(10));
   });
-}
 
+  String sent(RequestDraft request) =>
+      [...request.segments, ...request.supplements, ...request.messages.map((m) => Segment(id: 'm', owner: 'm', text: m.content))]
+          .map((part) => part.text ?? '')
+          .join('\n');
+
+  test('设置里关掉记忆：不调模型整理、不报降级，只发最近放得下的原文，不带档案和记忆卡；手动整理照做', () async {
+    await memory.commit([
+      ProfileOp(scope: MemScope.user, text: '喜欢猫咪档案', basedOnVersion: 0),
+      AddOp(scope: 'chat:c1', kind: 'fact', text: '每天散步记忆卡'),
+    ], origin: 'user');
+    final fake = FakeConsolidator((request) => ConsolidateResult(ops: [
+      EpisodeOp(chatId: chat.id, fromMsgId: request.messages.first.id, toMsgId: request.messages.last.id, text: '一章'),
+    ]));
+    kernel.caps.provide(MemCap.consolidate, fake, owner: 'test.organizer', priority: 1);
+    final reported = <Object?>[];
+    kernel.events.on(MemEv.consolidateFailed, (event) => reported.add(event), owner: 'test.listener');
+    container.read(settingsProvider.notifier).update((s) => s.copyWith(memoryOn: false));
+
+    final pipeline = kernel.caps.get<ChatMemoryPipeline>(memoryPipelineKey)!;
+    final request = draft();
+    await pipeline.prepare(request, chat, chat.messages.length, includeKnowledge: true);
+    pipeline.leave(chat.id); // 离开对话也不该在后台整理
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(fake.calls, 0, reason: '记忆关掉时不能为整理多调模型');
+    expect(reported, isEmpty);
+    expect(container.read(memoryDegradationProvider(chat.id)), isNull);
+    expect(request.messages.map((m) => m.content), [chat.messages.last.content], reason: '放不下时只发最近一段');
+    expect(sent(request), allOf(isNot(contains('喜欢猫咪档案')), isNot(contains('每天散步记忆卡'))));
+
+    expect(await pipeline.organize(chat), isTrue);
+    expect(fake.calls, greaterThan(0), reason: '用户手动点整理照做');
+  });
+
+  test('知识库开关独立于记忆：记忆关掉仍带资料，知识库关掉就不带', () async {
+    await memory.saveLibrary(Library(id: 'L', name: '设定集', createdAt: DateTime(2026), isDefault: true));
+    await memory.commit([ProfileOp(scope: MemScope.library('L'), text: '世界观资料正文', basedOnVersion: 0)], origin: 'user');
+    final settings = container.read(settingsProvider.notifier);
+    final pipeline = kernel.caps.get<ChatMemoryPipeline>(memoryPipelineKey)!;
+
+    settings.update((s) => s.copyWith(memoryOn: false));
+    var request = draft();
+    await pipeline.prepare(request, chat, chat.messages.length, includeKnowledge: true);
+    expect(sent(request), contains('世界观资料正文'));
+
+    settings.update((s) => s.copyWith(knowledgeOn: false));
+    request = draft();
+    await pipeline.prepare(request, chat, chat.messages.length, includeKnowledge: true);
+    expect(sent(request), isNot(contains('世界观资料正文')));
+  });
+
+  test('关掉的记忆 / 知识库，对应工具不交给模型；翻原文的 history_search 保留', () async {
+    Future<List<String>> toolsAfterBuild() async {
+      final request = draft();
+      for (final tool in kernel.caps.all<Map<String, dynamic>>(CapKey.tools)) {
+        request.tools.add(tool);
+      }
+      await kernel.events.intercept(Ev.requestBuild, request);
+      return [for (final t in request.tools) '${(t['function'] as Map)['name']}'];
+    }
+
+    expect(await toolsAfterBuild(), containsAll(['memory_search', 'history_search', 'knowledge_search', 'memory_branch']));
+    final settings = container.read(settingsProvider.notifier);
+    settings.update((s) => s.copyWith(memoryOn: false));
+    expect(await toolsAfterBuild(), allOf(contains('history_search'), contains('knowledge_search'),
+      isNot(contains('memory_search')), isNot(contains('memory_branch'))));
+    settings.update((s) => s.copyWith(knowledgeOn: false));
+    expect(await toolsAfterBuild(), isNot(contains('knowledge_search')));
+  });
+}

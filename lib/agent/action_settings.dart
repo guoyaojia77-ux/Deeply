@@ -11,7 +11,8 @@ List<ActionTheme> actionThemeOptions(Iterable<ThemePack> packs) => [
 ];
 
 Map<String, Object?> actionSettings(AppSettings s) => {
-  'compressAt': s.compressAt,
+  'memoryOn': s.memoryOn,
+  'knowledgeOn': s.knowledgeOn,
   'globalMemory': s.globalMemory,
   'webSearch': s.webSearch,
   'think': s.think.name,
@@ -32,21 +33,20 @@ String? validateActionSetting(String field, Object? value) {
     return '需要填写对话 id 或 null';
   }
   final Iterable<Object>? allowed = switch (field) {
-    'compressAt' => const [0, 40000, 60000, 100000],
     'think' => ThinkLevel.values.map((value) => value.name),
     'themeMode' => ThemeMode.values.map((value) => value.name),
     'fontSize' => const [15, 16, 18, 20],
     'model' || 'themeId' => null,
     _ => const [true, false],
   };
-  if (field == 'compressAt' && value is! int) return '可以选：0、40000、60000、100000';
   if (allowed != null) return allowed.contains(value) ? null : '可以选：${allowed.join('、')}';
   if (value is! String || field == 'model' && value.trim().isEmpty) return '需要填写$field';
   return null;
 }
 
 AppSettings setActionSetting(AppSettings s, String field, Object? value) => switch (field) {
-  'compressAt' => s.copyWith(compressAt: value as int),
+  'memoryOn' => s.copyWith(memoryOn: value as bool),
+  'knowledgeOn' => s.copyWith(knowledgeOn: value as bool),
   'globalMemory' => s.copyWith(globalMemory: value as bool),
   'webSearch' => s.copyWith(webSearch: value as bool),
   'think' => s.copyWith(think: ThinkLevel.values.byName(value as String)),

@@ -101,6 +101,20 @@ KernelPlugin memoryPipelinePlugin(Ref ref) => BuiltinPlugin(_id, '记忆管线',
       return null;
     }, owner: k.owner);
   }
+  // 设置里关了记忆 / 知识库：对应的工具也不交给模型（工具说明本身也占输入）。
+  // history_search 只搜这段对话自己的原文，记忆关掉、只发最近一段时正好靠它按需翻旧话，保留。
+  k.events.on(Ev.requestBuild, (payload) {
+    if (payload is! RequestDraft) return null;
+    final settings = ref.read(settingsProvider);
+    final off = {
+      if (!settings.memoryOn) ...['memory_search', 'memory_branch'],
+      if (!settings.knowledgeOn) 'knowledge_search',
+    };
+    if (off.isNotEmpty) {
+      payload.tools.removeWhere((t) => t['function'] is Map && off.contains((t['function'] as Map)['name']));
+    }
+    return null;
+  }, owner: k.owner);
   for (final name in ['memory_search', 'history_search', 'knowledge_search', 'memory_branch']) {
     k.caps.contribute(CapKey.tools, <String, dynamic>{
       'type': 'function',
@@ -291,6 +305,8 @@ class MemoryPipeline implements ChatMemoryPipeline {
         end <= 0) {
       return false;
     }
+    // 用户在设置里关了记忆：不在后台调模型整理（这正是要省的那笔钱），手动点「整理」照做。
+    if (!ref.read(settingsProvider).memoryOn && reason != 'manual') return true;
     if (!identical(ref.read(chatsProvider.notifier).byId(chat.id), chat)) {
       return false;
     }
@@ -678,15 +694,21 @@ class MemoryPipeline implements ChatMemoryPipeline {
     if (store == null) return;
     final messages = _available(chat, end);
     if (messages.isEmpty || messages.length != draft.messages.length) return;
+    // 设置里的两个开关：记忆关掉 = 不带档案、记忆卡、前情摘要；知识库关掉 = 不带任何库。
+    final settings = ref.read(settingsProvider);
+    final memoryOn = settings.memoryOn;
     try {
       final scopes = await _scopes(store, chat);
-      if (!includeKnowledge) {
+      if (!includeKnowledge || !settings.knowledgeOn) {
         scopes.removeWhere((scope) => MemScope.kindOf(scope) == 'library');
+      }
+      if (!memoryOn) {
+        scopes.removeWhere((scope) => MemScope.kindOf(scope) != 'library');
       }
       final profiles = <Profile>[
         for (final scope in {
-          if (chat.mode != 'rp' || chat.includesGlobalMemory) MemScope.user,
-          if (chat.characterId case final String id) MemScope.character(id),
+          if (memoryOn && (chat.mode != 'rp' || chat.includesGlobalMemory)) MemScope.user,
+          if (memoryOn) if (chat.characterId case final String id) MemScope.character(id),
           for (final scope in scopes)
             if (MemScope.kindOf(scope) == 'library') scope,
         })
@@ -719,7 +741,7 @@ class MemoryPipeline implements ChatMemoryPipeline {
             tokens: estimateTokens(m.toPromptMessage().content).ceil(),
           ),
       ];
-      var episodes = await store.episodes(chat.id);
+      var episodes = memoryOn ? await store.episodes(chat.id) : <Episode>[];
       var covered = coveredThrough(costs.map((m) => m.id).toList(), episodes);
       final mandatory =
           fixed +
@@ -731,7 +753,11 @@ class MemoryPipeline implements ChatMemoryPipeline {
         total - mandatory - uncoveredCost(),
       );
       String? degradation;
-      if (mandatory + uncoveredCost() > total) {
+      // 记忆关掉时放不下就只发最近放得下的部分（不整理、不报失败，这是用户自己选的）
+      var windowed = false;
+      if (!memoryOn) {
+        windowed = mandatory + uncoveredCost() > total;
+      } else if (mandatory + uncoveredCost() > total) {
         _routes[chat.id] = (provider: draft.provider, model: draft.model);
         _failures.remove(chat.id);
         final overflowAt = DateTime.now();
@@ -780,7 +806,7 @@ class MemoryPipeline implements ChatMemoryPipeline {
       );
       var plan = await budget?.allocate(request) ?? baseline;
       if (!validContextPlan(request, plan)) plan = baseline;
-      if (degradation != null) {
+      if (degradation != null || windowed) {
         final through = costs.indexWhere((m) => m.id == covered);
         var start = costs.length - 1;
         var remaining = total - mandatory - costs.last.tokens;
@@ -797,6 +823,7 @@ class MemoryPipeline implements ChatMemoryPipeline {
           );
         }
       }
+      final fixedPlan = degradation != null || windowed;
       final edited = await kernel.events.intercept(
         MemEv.allocate,
         <String, Object?>{'request': request.toJson(), 'plan': plan.toJson()},
@@ -804,10 +831,9 @@ class MemoryPipeline implements ChatMemoryPipeline {
       if (!edited.stopped) {
         try {
           final proposed = decodePlan(object(edited.value['plan']));
-          if (plan.degradedReason == null &&
-              validContextPlan(request, proposed)) {
+          if (!fixedPlan && validContextPlan(request, proposed)) {
             plan = proposed;
-          } else if (plan.degradedReason == null) {
+          } else if (!fixedPlan) {
             debugPrint('忽略违反原文覆盖范围的分配方案');
           }
         } catch (_) {

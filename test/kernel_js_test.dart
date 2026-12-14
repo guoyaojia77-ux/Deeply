@@ -49,7 +49,7 @@ void main() {
   late _Source source;
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues({'webSearch': true, 'compressAt': 0});
+    SharedPreferences.setMockInitialValues({'webSearch': true});
     final prefs = await SharedPreferences.getInstance();
     final dir = await Directory.systemTemp.createTemp('deeply-kernel-js');
     addTearDown(() => dir.delete(recursive: true));

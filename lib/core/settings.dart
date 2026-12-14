@@ -61,7 +61,8 @@ class AppSettings {
     this.model = defaultModel,
     this.think = ThinkLevel.high,
     this.webSearch = false,
-    this.compressAt = 100000,
+    this.memoryOn = true,
+    this.knowledgeOn = true,
     this.globalMemory = false,
     this.aiDirectActions = true,
     this.motion = true,
@@ -92,7 +93,10 @@ class AppSettings {
   final String model; // 新对话默认用的模型（沿用最近一次的选择）
   final ThinkLevel think; // 新对话默认的思考等级
   final bool webSearch;
-  final int compressAt;
+  /// 记忆：开时在后台把聊过的内容整理成记忆（要额外调模型），回答时带上；关时都不做。
+  final bool memoryOn;
+  /// 知识库：开时回答前查已关联的知识库并带上资料；关时所有对话都不查。
+  final bool knowledgeOn;
   final bool globalMemory;
   final bool aiDirectActions;
   final bool motion; // App 自己的动效开关，不跟系统走
@@ -132,7 +136,8 @@ class AppSettings {
     String? model,
     ThinkLevel? think,
     bool? webSearch,
-    int? compressAt,
+    bool? memoryOn,
+    bool? knowledgeOn,
     bool? globalMemory,
     bool? aiDirectActions,
     bool? motion,
@@ -162,7 +167,8 @@ class AppSettings {
     model: model ?? this.model,
     think: think ?? this.think,
     webSearch: webSearch ?? this.webSearch,
-    compressAt: compressAt ?? this.compressAt,
+    memoryOn: memoryOn ?? this.memoryOn,
+    knowledgeOn: knowledgeOn ?? this.knowledgeOn,
     globalMemory: globalMemory ?? this.globalMemory,
     aiDirectActions: aiDirectActions ?? this.aiDirectActions,
     motion: motion ?? this.motion,
@@ -205,7 +211,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
       model: model,
       think: pick(ThinkLevel.values, 'think', ThinkLevel.high),
       webSearch: _p.getBool('webSearch') ?? false,
-      compressAt: _p.getInt('compressAt') ?? 100000,
+      memoryOn: _p.getBool('memoryOn') ?? true,
+      knowledgeOn: _p.getBool('knowledgeOn') ?? true,
       globalMemory: _p.getBool('globalMemory') ?? false,
       aiDirectActions: _p.getBool('aiDirectActions') ?? true,
       motion: _p.getBool('motion') ?? true,
@@ -249,7 +256,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
       ..setString('model', s.model)
       ..setString('think', s.think.name)
       ..setBool('webSearch', s.webSearch)
-      ..setInt('compressAt', s.compressAt)
+      ..setBool('memoryOn', s.memoryOn)
+      ..setBool('knowledgeOn', s.knowledgeOn)
       ..setBool('globalMemory', s.globalMemory)
       ..setBool('aiDirectActions', s.aiDirectActions)
       ..setBool('motion', s.motion)
